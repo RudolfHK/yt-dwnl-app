@@ -27,6 +27,10 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
       - name: Unit tests, lint and debug APK
+        env:
+          # Every CI build is a newer version: the phone then refreshes everything it caches per
+          # version (launcher icon, splash), and an installed APK always updates cleanly.
+          AUDIOSAVER_VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew :core:test :engine-newpipe:test :app:lintDebug :app:assembleDebug --stacktrace
 
       - name: Upload debug APK

@@ -88,7 +88,7 @@ data class MainUiState(
     val saveAudio: Boolean = true,
     /** This video is already in the history as saved: a hint, never a block. */
     val alreadySaved: HistoryEntry? = null,
-    val audioFormat: AudioFormat = AudioFormat.M4A,
+    val audioFormat: AudioFormat = AudioFormat.MP3,
     /** "Cut start and end" is on: show the start/end fields for single links. */
     val trimEnabled: Boolean = false,
     val trimStart: String = "",
@@ -160,7 +160,7 @@ fun MainScreen(
                 Surface(tonalElevation = 3.dp) {
                     Button(
                         onClick = actions::onDownload,
-                        enabled = loadedListing.selectedCount > 0 && !state.busy,
+                        enabled = loadedListing.selectedCount > 0 && !state.busy && state.anyFormat,
                         modifier = Modifier
                             .fillMaxWidth()
                             .wrapContentWidth()
@@ -169,7 +169,16 @@ fun MainScreen(
                             .navigationBarsPadding()
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                     ) {
-                        Text(stringResource(R.string.download_selected, loadedListing.selectedCount))
+                        Text(
+                            stringResource(
+                                when {
+                                    state.saveAudio && state.saveVideo -> R.string.download_selected_with_video
+                                    state.saveVideo -> R.string.download_selected_video
+                                    else -> R.string.download_selected
+                                },
+                                loadedListing.selectedCount,
+                            ),
+                        )
                     }
                 }
             }
@@ -249,18 +258,9 @@ fun MainScreen(
                 item { ModeChooser(collectionLink.kind.label, state.justThisSong, enabled = !state.busy, onChange = actions::onJustThisSong) }
             }
 
-            if (isCollection) {
-                if (state.saveVideo || !state.saveAudio) {
-                    item {
-                        Text(
-                            stringResource(R.string.collections_audio_only),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                collectionSection(state, actions)
-            } else {
+            // What to save - the same choice for a single video and for every song of a mix/album/playlist.
+            // Hidden while a batch's progress or summary is shown: it then can't change anything.
+            if (!isCollection || state.batch == null) {
                 item {
                     FormatChooser(
                         enabled = !state.busy,
@@ -273,6 +273,19 @@ fun MainScreen(
                         onQuality = actions::onVideoQuality,
                     )
                 }
+            }
+            if (isCollection) {
+                if (state.saveVideo && state.batch == null) {
+                    item {
+                        Text(
+                            stringResource(R.string.collections_video_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+                collectionSection(state, actions)
+            } else {
                 if (state.trimEnabled && state.saveAudio) {
                     item {
                         TrimFields(
@@ -342,6 +355,7 @@ private fun ValidationText(input: String, parsed: LinkParseResult, alreadySaved:
 @OptIn(ExperimentalLayoutApi::class) // FlowRow; a no-op on Compose versions where it is stable
 @Composable
 private fun StatusCard(state: DownloadState, actions: MainActions, updateHint: String? = null) {
+    val context = LocalContext.current
     val onCancel = actions::onCancel
     val onRetry = actions::onRetry
     if (state is DownloadState.Idle) return
@@ -394,6 +408,10 @@ private fun StatusCard(state: DownloadState, actions: MainActions, updateHint: S
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    // Speed and time left: only once there's a second of data to base them on.
+                    transferText(context, state.bytesPerSecond, state.secondsLeft)?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                    }
                     CancelRow(onCancel)
                 }
 
@@ -410,7 +428,15 @@ private fun StatusCard(state: DownloadState, actions: MainActions, updateHint: S
 
                 is DownloadState.Processing -> {
                     PhaseHeader(stringResource(state.step.label), subtitle = state.title)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    val fraction = state.fraction
+                    if (fraction != null) {
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        stepProgressText(context, fraction, state.secondsLeft)?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                     CancelRow(onCancel)
                 }
 

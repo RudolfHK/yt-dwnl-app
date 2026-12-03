@@ -57,14 +57,25 @@ data class BatchRequest(val title: String, val kind: CollectionKind, val entries
 sealed interface ItemStatus {
     data object Queued : ItemStatus
     data class Active(val progress: DownloadState) : ItemStatus
-    data class Saved(val saved: SavedAudio, val warning: String?) : ItemStatus
+    /**
+     * [saved] is the song's main file: the audio when audio was asked for, else the video. With
+     * both, [video] says how the video went - a failed video doesn't cost the saved audio.
+     */
+    data class Saved(val saved: SavedAudio, val warning: String?, val video: VideoResult? = null) : ItemStatus
     data class Failed(val reason: FailureReason, val detail: String) : ItemStatus
     data object Cancelled : ItemStatus
 }
 
 data class BatchItemState(val entry: BatchEntry, val status: ItemStatus)
 
-data class BatchState(val title: String, val kind: CollectionKind, val items: List<BatchItemState>, val finished: Boolean) {
+data class BatchState(
+    val title: String,
+    val kind: CollectionKind,
+    val items: List<BatchItemState>,
+    val finished: Boolean,
+    /** What each song is saved as (audio, video or both). */
+    val options: DownloadOptions = DownloadOptions.AUDIO_ONLY,
+) {
     val total: Int get() = items.size
     val savedCount: Int get() = items.count { it.status is ItemStatus.Saved }
     val failedCount: Int get() = items.count { it.status is ItemStatus.Failed }
@@ -90,13 +101,14 @@ class BatchDownloader(
 ) {
 
     /**
-     * [processing] applies to every song (format, cover, titles, loudness, silence trim). The manual
-     * cut and the tag dialog are per-song decisions, so batches never use them.
+     * [requested] applies to every song: audio, video or both, and the processing (format, cover,
+     * titles, loudness, silence trim). The manual cut and the tag dialog are per-song decisions,
+     * so batches never use them.
      */
-    suspend fun run(request: BatchRequest, processing: Processing = Processing(), onState: (BatchState) -> Unit) {
-        val options = DownloadOptions(processing = forBatch(processing))
+    suspend fun run(request: BatchRequest, requested: DownloadOptions = DownloadOptions.AUDIO_ONLY, onState: (BatchState) -> Unit) {
+        val options = requested.copy(processing = forBatch(requested.processing))
         val items = request.entries.map { BatchItemState(it, ItemStatus.Queued) }.toMutableList()
-        fun emit(finished: Boolean = false) = onState(BatchState(request.title, request.kind, items.toList(), finished))
+        fun emit(finished: Boolean = false) = onState(BatchState(request.title, request.kind, items.toList(), finished, options))
 
         emit()
         var stopReason: Pair<FailureReason, String>? = null
@@ -117,9 +129,11 @@ class BatchDownloader(
                     emit()
                 }
                 items[index] = items[index].copy(status = finalStatus(last))
-                val failure = last as? DownloadState.Failed
-                if (failure != null && failure.reason in STOP_BATCH_REASONS) {
-                    stopReason = failure.reason to "${failure.reason.userTitle} - stopped the rest of the batch."
+                // Rate limiting or a bot check stops the batch - also when only the video part hit it.
+                val blocked = (last as? DownloadState.Failed)?.reason
+                    ?: ((last as? DownloadState.Done)?.video as? VideoResult.Failed)?.reason
+                if (blocked != null && blocked in STOP_BATCH_REASONS) {
+                    stopReason = blocked to "${blocked.userTitle} - stopped the rest of the batch."
                 }
                 emit()
             }
@@ -137,8 +151,19 @@ class BatchDownloader(
     }
 
     private fun finalStatus(state: DownloadState): ItemStatus = when (state) {
-        is DownloadState.Done -> state.saved?.let { ItemStatus.Saved(it, state.taggingWarning) }
-            ?: ItemStatus.Failed(FailureReason.UNKNOWN, "Finished without saving the audio")
+        is DownloadState.Done -> {
+            val video = state.video
+            val main = state.saved ?: (video as? VideoResult.Saved)?.saved
+            if (main == null) {
+                (video as? VideoResult.Failed)?.let { ItemStatus.Failed(it.reason, it.detail) }
+                    ?: ItemStatus.Failed(FailureReason.UNKNOWN, "Finished without saving a file")
+            } else {
+                val videoProblem = (video as? VideoResult.Failed)?.let { "Video failed: ${it.reason.userTitle} - ${it.detail}" }
+                val warning = listOfNotNull(state.taggingWarning, (video as? VideoResult.Saved)?.warning, videoProblem)
+                    .joinToString("\n").ifEmpty { null }
+                ItemStatus.Saved(main, warning, video)
+            }
+        }
         is DownloadState.Failed -> ItemStatus.Failed(state.reason, state.detail)
         is DownloadState.Cancelled -> ItemStatus.Cancelled
         else -> ItemStatus.Failed(FailureReason.UNKNOWN, "Download ended without a result (last state: $state)")

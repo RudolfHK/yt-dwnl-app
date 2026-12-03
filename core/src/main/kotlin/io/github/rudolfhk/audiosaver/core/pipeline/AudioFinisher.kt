@@ -1,6 +1,9 @@
 package io.github.rudolfhk.audiosaver.core.pipeline
 
 import io.github.rudolfhk.audiosaver.core.audio.AudioAnalyzer
+import io.github.rudolfhk.audiosaver.core.audio.PcmDecoder
+import io.github.rudolfhk.audiosaver.core.audio.PcmSink
+import io.github.rudolfhk.audiosaver.core.download.TransferRate
 import io.github.rudolfhk.audiosaver.core.audio.TimeRange
 import io.github.rudolfhk.audiosaver.core.engine.AudioContainer
 import io.github.rudolfhk.audiosaver.core.mp3.Mp3Exporter
@@ -8,6 +11,7 @@ import io.github.rudolfhk.audiosaver.core.opus.WebmOpusRemuxer
 import io.github.rudolfhk.audiosaver.core.tag.Mp4Tagger
 import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
 import io.github.rudolfhk.audiosaver.core.video.DashMp4Muxer
+import io.github.rudolfhk.audiosaver.core.video.NotFragmentedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runInterruptible
@@ -40,15 +44,18 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
         container: AudioContainer,
         metadata: TrackMetadata,
         processing: Processing,
-        onStep: (ProcessingStep) -> Unit,
-    ): FinishedAudio = withContext(Dispatchers.IO) { finishHere(raw, container, metadata, processing, onStep) }
+        /** Length of the downloaded track, if known: lets slow steps report a percentage. */
+        durationMs: Long? = null,
+        onStep: (StepProgress) -> Unit,
+    ): FinishedAudio = withContext(Dispatchers.IO) { finishHere(raw, container, metadata, processing, durationMs, onStep) }
 
     private suspend fun finishHere(
         raw: File,
         container: AudioContainer,
         metadata: TrackMetadata,
         processing: Processing,
-        onStep: (ProcessingStep) -> Unit,
+        durationMs: Long?,
+        onStep: (StepProgress) -> Unit,
     ): FinishedAudio {
         val warnings = mutableListOf<String>()
         val decoder = toolkit.decoder
@@ -59,10 +66,10 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
             if (decoder == null) {
                 warnings += "Loudness and silence trimming need an audio decoder, which isn't available."
             } else {
-                onStep(ProcessingStep.ANALYZING)
+                onStep(StepProgress(ProcessingStep.ANALYZING))
                 try {
                     val analyzer = AudioAnalyzer()
-                    runInterruptible { decoder.decode(raw, analyzer) }
+                    runInterruptible { counting(decoder, ProcessingStep.ANALYZING, durationMs, onStep).decode(raw, analyzer) }
                     currentCoroutineContext().ensureActive()
                     if (processing.trimSilence) {
                         range = range.intersect(analyzer.audibleRange()) ?: range
@@ -94,10 +101,10 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
 
         return when (format) {
             AudioFormat.MP3 -> {
-                onStep(ProcessingStep.ENCODING_MP3)
+                onStep(StepProgress(ProcessingStep.ENCODING_MP3, fraction = if (durationMs != null) 0f else null))
                 val out = File(workDir, raw.nameWithoutExtension + ".mp3")
                 try {
-                    runInterruptible { Mp3Exporter.export(raw, decoder!!, out, md, range) }
+                    runInterruptible { Mp3Exporter.export(raw, counting(decoder!!, ProcessingStep.ENCODING_MP3, durationMs, onStep), out, md, range) }
                     currentCoroutineContext().ensureActive()
                     FinishedAudio(out, "mp3", "audio/mpeg", md, warnings)
                 } catch (e: IOException) {
@@ -117,10 +124,10 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
         md: TrackMetadata,
         range: TimeRange,
         warnings: MutableList<String>,
-        onStep: (ProcessingStep) -> Unit,
+        onStep: (StepProgress) -> Unit,
     ): FinishedAudio {
         if (container == AudioContainer.WEBM_OPUS) {
-            onStep(ProcessingStep.REMUXING_OPUS)
+            onStep(StepProgress(ProcessingStep.REMUXING_OPUS))
             val out = File(workDir, raw.nameWithoutExtension + ".opus")
             return try {
                 runInterruptible { WebmOpusRemuxer.remux(raw, out, md, range) }
@@ -131,15 +138,22 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
                 FinishedAudio(raw, container.extension, container.mimeType, md, warnings)
             }
         }
+        // YouTube serves M4A as fragmented DASH, which many players can't play (or show 0:00):
+        // always rewrite it as a regular M4A, cut to [range] if asked.
         var source = raw
-        if (!range.isWholeTrack) {
-            val trimmed = File(workDir, raw.nameWithoutExtension + ".trimmed.m4a")
-            try {
-                runInterruptible { DashMp4Muxer.trimAudio(raw, trimmed, range) }
-                source = trimmed
-            } catch (e: IOException) {
-                currentCoroutineContext().ensureActive() // an interrupted cancel surfaces as an IOException
-                warnings += "Couldn't trim (${e.message}); saved the whole track."
+        val regular = File(workDir, raw.nameWithoutExtension + ".regular.m4a")
+        try {
+            runInterruptible { DashMp4Muxer.trimAudio(raw, regular, range) }
+            source = regular
+        } catch (e: NotFragmentedException) {
+            // Already a regular MP4: fine as it is, but it can't be cut.
+            if (!range.isWholeTrack) warnings += "Couldn't cut this file (${e.message}); saved the whole track."
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive() // an interrupted cancel surfaces as an IOException
+            warnings += if (range.isWholeTrack) {
+                "Saved in YouTube's streaming layout (${e.message}); some players may not play it."
+            } else {
+                "Couldn't cut (${e.message}); saved the whole track."
             }
         }
         currentCoroutineContext().ensureActive()
@@ -152,5 +166,47 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
             warnings += "Saved without embedded tags: ${e.message}"
             FinishedAudio(source, "m4a", container.mimeType, md, warnings)
         }
+    }
+
+    /**
+     * The decoder, reporting how far it got: decoding paces the slow steps (MP3 encoding runs on the
+     * decoded samples as they come), so decoded frames / expected frames is the step's progress.
+     */
+    private fun counting(decoder: PcmDecoder, step: ProcessingStep, durationMs: Long?, onStep: (StepProgress) -> Unit): PcmDecoder {
+        if (durationMs == null || durationMs <= 0) return decoder
+        return PcmDecoder { file, sink ->
+            val rate = TransferRate()
+            var lastReport = 0L
+            decoder.decode(
+                file,
+                object : PcmSink {
+                    private var channels = 1
+                    private var expected = 1L
+                    private var frames = 0L
+                    override fun start(sampleRate: Int, channels: Int) {
+                        this.channels = channels.coerceAtLeast(1)
+                        expected = (durationMs * sampleRate / 1000).coerceAtLeast(1)
+                        sink.start(sampleRate, channels)
+                    }
+
+                    override fun write(samples: ShortArray, count: Int) {
+                        sink.write(samples, count)
+                        frames += count / channels
+                        val now = System.nanoTime()
+                        if (now - lastReport >= REPORT_EVERY_NS) {
+                            lastReport = now
+                            rate.update(now, frames)
+                            // Never claim 100 % before it's done (the length is YouTube's rounded figure).
+                            val fraction = (frames.toDouble() / expected).toFloat().coerceIn(0f, 0.99f)
+                            onStep(StepProgress(step, fraction, rate.secondsLeft(expected)))
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    private companion object {
+        const val REPORT_EVERY_NS = 250_000_000L
     }
 }

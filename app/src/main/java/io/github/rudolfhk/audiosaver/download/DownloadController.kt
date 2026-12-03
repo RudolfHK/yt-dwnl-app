@@ -17,7 +17,6 @@ import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadOptions
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.ItemStatus
-import io.github.rudolfhk.audiosaver.core.pipeline.Processing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -51,7 +50,7 @@ class DownloadController(
     @Volatile internal var runningOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
         private set
 
-    @Volatile private var pendingBatchProcessing: Processing = Processing()
+    @Volatile private var pendingBatchOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
 
     private val _state = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val state: StateFlow<DownloadState> = _state.asStateFlow()
@@ -79,20 +78,21 @@ class DownloadController(
         }
     }
 
-    fun startBatch(context: Context, request: BatchRequest, processing: Processing = Processing()): Boolean {
+    fun startBatch(context: Context, request: BatchRequest, options: DownloadOptions = DownloadOptions.AUDIO_ONLY): Boolean {
         if (request.entries.isEmpty()) return false
         synchronized(this) {
             if (isBusy) return false
             _state.value = DownloadState.Idle
             batchRun++
             pendingBatch = request
-            pendingBatchProcessing = BatchDownloader.forBatch(processing)
-            lastBatchProcessing = pendingBatchProcessing
+            pendingBatchOptions = options.copy(processing = BatchDownloader.forBatch(options.processing))
+            lastBatchOptions = pendingBatchOptions
             _batch.value = BatchState(
                 request.title,
                 request.kind,
                 request.entries.map { BatchItemState(it, ItemStatus.Queued) },
                 finished = false,
+                options = pendingBatchOptions,
             )
         }
         return startService(context, DownloadService.startBatchIntent(context)) { message ->
@@ -134,12 +134,12 @@ class DownloadController(
             false
         }
 
-    /** The settings the last batch ran with, so "Retry failed" repeats them. */
-    @Volatile var lastBatchProcessing: Processing = Processing()
+    /** What the last batch asked for, so "Retry failed" repeats it. */
+    @Volatile var lastBatchOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
         private set
 
-    internal fun takePendingBatch(): Pair<BatchRequest, Processing>? = synchronized(this) {
-        pendingBatch?.let { it to pendingBatchProcessing }.also { pendingBatch = null }
+    internal fun takePendingBatch(): Pair<BatchRequest, DownloadOptions>? = synchronized(this) {
+        pendingBatch?.let { it to pendingBatchOptions }.also { pendingBatch = null }
     }
 
     internal fun attach(job: Job) {

@@ -1,6 +1,7 @@
 package io.github.rudolfhk.audiosaver.core.pipeline
 
 import io.github.rudolfhk.audiosaver.core.download.HttpAudioDownloader
+import io.github.rudolfhk.audiosaver.core.download.TransferRate
 import io.github.rudolfhk.audiosaver.core.engine.AudioContainer
 import io.github.rudolfhk.audiosaver.core.engine.AudioSaveException
 import io.github.rudolfhk.audiosaver.core.engine.ExtractionEngine
@@ -122,6 +123,10 @@ sealed interface DownloadState {
         /** Video-only job: the bytes include the soundtrack, but only an MP4 will be saved. */
         val videoOnly: Boolean = false,
         val uploader: String? = null,
+        /** Current speed; null in the first second or when nothing is known yet. */
+        val bytesPerSecond: Long? = null,
+        /** Estimated time to finish everything still to download; null when unknown. */
+        val secondsLeft: Long? = null,
     ) : DownloadState {
         val fraction: Float? get() = totalBytes?.let { (bytesDownloaded.toDouble() / it).toFloat().coerceIn(0f, 1f) }
     }
@@ -132,7 +137,14 @@ sealed interface DownloadState {
     data class Merging(val videoId: VideoId, val title: String) : DownloadState
 
     /** A slower step after the download: analysis, MP3 encoding, Opus remuxing, or waiting for the user's tags. */
-    data class Processing(val videoId: VideoId, val title: String, val step: ProcessingStep) : DownloadState
+    data class Processing(
+        val videoId: VideoId,
+        val title: String,
+        val step: ProcessingStep,
+        /** 0..1 when the step can measure itself (MP3 encoding, analysis), else null. */
+        val fraction: Float? = null,
+        val secondsLeft: Long? = null,
+    ) : DownloadState
 
     /**
      * [saved] is the audio file (null when only the video was requested);
@@ -213,14 +225,18 @@ class AudioDownloadPipeline(
                 }
 
                 val withVideo = videoStream != null
-                fun progress(offset: Long) = ThrottledProgress { done, total ->
+                // Each part gets its own speed meter: between parts the audio is processed and saved,
+                // and that pause must not drag the measured speed down.
+                fun progress(offset: Long) = ThrottledProgress { done, total, rate ->
                     // A single file: whatever the server says (Content-Length) beats nothing. With
                     // several, only a total covering all of them is honest, else indeterminate.
                     val shownTotal = if (!withVideo && !separateMuxAudio) total ?: combinedTotal else combinedTotal
+                    rate.update(System.nanoTime(), offset + done)
                     onState(
                         DownloadState.Downloading(
                             videoId, audio.title, offset + done, shownTotal,
                             withVideo = withVideo, videoOnly = !options.saveAudio, uploader = proposed.artist,
+                            bytesPerSecond = rate.perSecond, secondsLeft = rate.secondsLeft(shownTotal),
                         ),
                     )
                 }
@@ -242,8 +258,8 @@ class AudioDownloadPipeline(
                 var saved: SavedAudio? = null
                 var warnings: List<String> = listOfNotNull(coverWarning)
                 if (options.saveAudio) {
-                    val finished = finisher.finish(raw, fileSource.container, metadata, processing) { step ->
-                        onState(DownloadState.Processing(videoId, metadata.title, step))
+                    val finished = finisher.finish(raw, fileSource.container, metadata, processing, audio.durationSeconds?.times(1000)) { p ->
+                        onState(DownloadState.Processing(videoId, metadata.title, p.step, p.fraction, p.secondsLeft))
                     }
                     onState(DownloadState.Saving(videoId, metadata.title))
                     val fileName = FileNames.forTrack(metadata.artist, metadata.title, finished.extension, context.trackNumber)
@@ -303,18 +319,32 @@ class AudioDownloadPipeline(
 
     private class Covers(val square: CoverArt?, val picture: CoverArt?, val warning: String?)
 
-    /** Square cover for the song, 16:9 for the video, or a warning saying why there's none. Never fails the download. */
+    /**
+     * Square cover for the song, 16:9 for the video, or a warning saying why there's none. Never
+     * fails the download. YouTube lists a "maxres" image for videos that don't have one (HTTP 404),
+     * so the next-largest thumbnails are tried before giving up.
+     */
     private suspend fun fetchCover(audio: ResolvedAudio, withVideo: Boolean): Covers {
-        val thumbnail = CoverGeometry.best(audio.thumbnails) ?: return Covers(null, null, null)
-        return try {
-            val bytes = downloader.fetchBytes(thumbnail.url)
+        val candidates = CoverGeometry.byPreference(audio.thumbnails).take(COVER_ATTEMPTS)
+        if (candidates.isEmpty()) return Covers(null, null, null)
+        var problem = ""
+        for (thumbnail in candidates) {
+            val bytes = try {
+                downloader.fetchBytes(thumbnail.url)
+            } catch (e: AudioSaveException) {
+                problem = e.detail
+                continue
+            }
             val cropper = toolkit.cropper
             val square = withContext(Dispatchers.Default) { cropper?.cropSquare(bytes, COVER_SIZE) }
+            if (square == null) {
+                problem = "the thumbnail couldn't be decoded."
+                continue
+            }
             val picture = if (withVideo) withContext(Dispatchers.Default) { cropper?.cropPicture(bytes, VIDEO_COVER_WIDTH) } else null
-            Covers(square, picture, if (square == null) "No cover art: the thumbnail couldn't be decoded." else null)
-        } catch (e: AudioSaveException) {
-            Covers(null, null, "No cover art: ${e.detail}")
+            return Covers(square, picture, null)
         }
+        return Covers(null, null, "No cover art: $problem")
     }
 
     private fun videoStreamFor(audio: ResolvedAudio, quality: VideoQuality): Pair<VideoStreamSource?, VideoResult.Failed?> {
@@ -433,10 +463,12 @@ class AudioDownloadPipeline(
         const val VIDEO_MIME = "video/mp4"
         private const val COVER_SIZE = 720
         private const val VIDEO_COVER_WIDTH = 1280
+        private const val COVER_ATTEMPTS = 3
     }
 
     /** Reports at most every 1% / 200 ms so the UI and notification aren't flooded. */
-    private class ThrottledProgress(private val emit: (Long, Long?) -> Unit) {
+    private class ThrottledProgress(private val emit: (Long, Long?, TransferRate) -> Unit) {
+        private val rate = TransferRate()
         private var lastEmitAt = 0L
         private var lastPermille = -1L
         private var last: Pair<Long, Long?> = 0L to null
@@ -449,11 +481,11 @@ class AudioDownloadPipeline(
             if (stepReached || now - lastEmitAt > 200_000_000L || done == total) {
                 lastEmitAt = now
                 lastPermille = permille ?: lastPermille
-                emit(done, total)
+                emit(done, total, rate)
             }
         }
 
-        fun flush() = emit(last.first, last.second)
+        fun flush() = emit(last.first, last.second, rate)
     }
 }
 

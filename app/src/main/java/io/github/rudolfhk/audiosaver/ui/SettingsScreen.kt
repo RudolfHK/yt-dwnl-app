@@ -179,11 +179,13 @@ private fun SettingsCard(@DrawableRes icon: Int, @StringRes title: Int, @StringR
 private fun FormatPicker(selected: AudioFormat, onSelect: (AudioFormat) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            AudioFormat.entries.forEachIndexed { i, format ->
+            // The default first.
+            val order = listOf(AudioFormat.MP3, AudioFormat.M4A, AudioFormat.OPUS)
+            order.forEachIndexed { i, format ->
                 SegmentedButton(
                     selected = format == selected,
                     onClick = { onSelect(format) },
-                    shape = SegmentedButtonDefaults.itemShape(i, AudioFormat.entries.size),
+                    shape = SegmentedButtonDefaults.itemShape(i, order.size),
                 ) {
                     Text(
                         when (format) {

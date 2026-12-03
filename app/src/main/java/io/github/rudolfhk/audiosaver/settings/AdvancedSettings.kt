@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Everything on the "Advanced settings" screen. Defaults are what a new install gets. */
 data class Settings(
-    val audioFormat: AudioFormat = AudioFormat.M4A,
+    /** MP3: plays on everything, including old car stereos. */
+    val audioFormat: AudioFormat = AudioFormat.MP3,
     val coverArt: Boolean = true,
     val smartTitles: Boolean = true,
     val replayGain: Boolean = false,
@@ -40,6 +41,10 @@ class AdvancedSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("advanced", Context.MODE_PRIVATE)
     private val defaults = Settings()
 
+    init {
+        migrate()
+    }
+
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<Settings> = _settings.asStateFlow()
 
@@ -63,6 +68,17 @@ class AdvancedSettings(context: Context) {
     }
 
     fun reset() = update { Settings() }
+
+    /**
+     * Version 1 stored every key on any change, so a stored "M4A" mostly meant "never touched the
+     * format". Version 2 makes MP3 the default; M4A users move to it, an Opus choice is kept.
+     */
+    private fun migrate() {
+        if (prefs.getInt(K_SCHEMA, 1) >= SCHEMA) return
+        val editor = prefs.edit()
+        if (prefs.getString(K_FORMAT, null) == AudioFormat.M4A.name) editor.remove(K_FORMAT)
+        editor.putInt(K_SCHEMA, SCHEMA).apply()
+    }
 
     private fun read() = Settings(
         audioFormat = prefs.getString(K_FORMAT, null)?.let { name -> AudioFormat.entries.firstOrNull { it.name == name } }
@@ -89,5 +105,7 @@ class AdvancedSettings(context: Context) {
         const val K_ONLY_NEW = "only_new_songs"
         const val K_PARALLEL = "parallel_chunks"
         const val K_UPDATES = "update_check"
+        const val K_SCHEMA = "schema"
+        const val SCHEMA = 2
     }
 }

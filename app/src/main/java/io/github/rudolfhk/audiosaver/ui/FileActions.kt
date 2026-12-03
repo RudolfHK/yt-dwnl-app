@@ -59,3 +59,19 @@ internal fun formatBytes(bytes: Long): String = when {
     bytes >= 1_000 -> String.format(Locale.getDefault(), "%.0f kB", bytes / 1_000.0)
     else -> "$bytes B"
 }
+
+/** "1.8 MB/s · 12 s left", or just one of them, or null while there's nothing to say yet. */
+internal fun transferText(context: android.content.Context, bytesPerSecond: Long?, secondsLeft: Long?): String? =
+    listOfNotNull(
+        bytesPerSecond?.takeIf { it > 0 }?.let(io.github.rudolfhk.audiosaver.core.download.TransferFormat::speed),
+        secondsLeft?.let { context.getString(io.github.rudolfhk.audiosaver.R.string.time_left, io.github.rudolfhk.audiosaver.core.download.TransferFormat.duration(it)) },
+    ).joinToString(" · ").ifEmpty { null }
+
+/** Progress of a step after the download: "45% · 12 s left", or null if it can't measure itself. */
+internal fun stepProgressText(context: android.content.Context, fraction: Float?, secondsLeft: Long?): String? =
+    fraction?.let { f ->
+        listOfNotNull(
+            context.getString(io.github.rudolfhk.audiosaver.R.string.percent, (f * 100).toInt()),
+            transferText(context, null, secondsLeft),
+        ).joinToString(" · ")
+    }

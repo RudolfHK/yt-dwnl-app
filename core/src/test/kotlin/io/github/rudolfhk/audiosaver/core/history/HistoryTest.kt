@@ -92,13 +92,35 @@ class HistoryTest {
 
     // ---------------------------------------------------------------- recorder: batches
 
-    private fun batch(vararg statuses: ItemStatus, finished: Boolean = false) = BatchState(
+    private fun batch(vararg statuses: ItemStatus, finished: Boolean = false, options: DownloadOptions = DownloadOptions.AUDIO_ONLY) = BatchState(
         "Mix - Blender", CollectionKind.MIX,
         statuses.mapIndexed { i, status ->
             BatchItemState(BatchEntry(CollectionItem(VideoId.of("v" + "$i".padStart(10, '0')), "Song $i", "Artist $i", 60), TrackContext.NONE), status)
         },
         finished,
+        options,
     )
+
+    @Test fun `batch songs with video record both files, and retry asks only for what failed`() {
+        val video = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/AudioSaver", "content://media/2", "video/mp4", 9_000_000)
+        val both = DownloadOptions(video = VideoQuality.P720)
+        val entries = recorder.onBatchState(
+            7,
+            batch(
+                ItemStatus.Saved(audioFile, null, VideoResult.Saved(video, 1280, 720, 30, null)),
+                ItemStatus.Saved(audioFile, "Video failed: ...", VideoResult.Failed(FailureReason.NETWORK, "timeout")),
+                ItemStatus.Failed(FailureReason.UNAVAILABLE, "gone"),
+                finished = true,
+                options = both,
+            ),
+        )
+        assertEquals(listOf(HistoryStatus.SAVED, HistoryStatus.PARTIAL, HistoryStatus.FAILED), entries.map { it.status })
+        assertEquals("720p", entries[0].video?.saved?.quality)
+        assertEquals(DownloadOptions.videoOnly(VideoQuality.P720), entries[1].retryOptions(), "partial: only the video again")
+        val videoOnly = recorder.onBatchState(8, batch(ItemStatus.Saved(video, null, VideoResult.Saved(video, 1280, 720, 30, null)), options = DownloadOptions.videoOnly(VideoQuality.P720)))
+        assertNull(videoOnly.single().audio)
+        assertEquals("Blender - Big Buck Bunny.mp4", videoOnly.single().video?.saved?.name)
+    }
 
     @Test fun `each batch song is recorded once, when it finishes`() {
         val saved = ItemStatus.Saved(audioFile, null)

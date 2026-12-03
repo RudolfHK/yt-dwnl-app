@@ -27,16 +27,15 @@
     <string name="no_file_manager">No file manager could open the folder. The file is in %1$s.</string>
 
     <string name="format_audio">Audio (%1$s)</string>
-    <string name="format_audio_hint">YouTube\'s own AAC audio, tagged, saved to Music/AudioSaver. Not MP3: no re-encoding, no quality loss.</string>
+    <string name="format_audio_hint">YouTube\'s own AAC audio as a standard M4A, tagged, saved to Music/AudioSaver. No re-encoding, no quality loss.</string>
     <string name="format_audio_hint_opus">YouTube\'s Opus audio (about 160 kbps), tagged, saved to Music/AudioSaver. No re-encoding; needs a newer player.</string>
-    <string name="format_audio_hint_mp3">Re-encoded on the phone to MP3 (192 kbps) for older players. Slower and slightly lower quality.</string>
+    <string name="format_audio_hint_mp3">MP3 (192 kbps), tagged with cover, saved to Music/AudioSaver. Plays on every player and car stereo; encoded on the phone after the download.</string>
     <string name="format_change_hint">Change the audio format in Advanced settings.</string>
     <string name="format_video">Video (MP4)</string>
     <string name="format_video_hint">Picture and sound merged on the phone, saved to Movies/AudioSaver. Videos can be large.</string>
     <string name="format_none">Pick audio, video or both.</string>
     <string name="format_audio_short">Audio</string>
     <string name="format_video_short">Video</string>
-    <string name="collections_audio_only">Mixes, albums and playlists are always saved as audio.</string>
     <string name="download_video">Download video</string>
     <string name="phase_downloading_video_only">Downloading video</string>
     <string name="already_saved">Already saved %2$s · video ID %1$s (you can save it again)</string>
@@ -78,6 +77,9 @@
     <string name="load_more">Load more</string>
     <string name="list_capped">Showing the first %1$d songs</string>
     <string name="download_selected">Download %1$d selected</string>
+    <string name="download_selected_with_video">Download %1$d selected · audio + video</string>
+    <string name="download_selected_video">Download %1$d selected · video only</string>
+    <string name="collections_video_hint">Every ticked song is also saved as a video (MP4) - a whole mix can take a lot of storage and data.</string>
     <string name="cancel_all">Cancel all</string>
     <string name="batch_progress">Song %1$d of %2$d</string>
     <string name="batch_summary">%1$d saved · %2$d failed</string>
@@ -85,8 +87,10 @@
     <string name="retry_failed">Retry failed (%1$d)</string>
     <string name="back_to_list">Back to the list</string>
     <string name="status_queued">waiting</string>
+    <string name="batch_saved_with_video">%1$s + %2$dp video</string>
     <string name="status_cancelled">cancelled</string>
     <string name="percent">%1$d%%</string>
+    <string name="time_left">%1$s left</string>
 
     <string name="notice_title">Personal use only</string>
     <string name="notice_body">Only download content you have the right to: your own uploads, content under a licence that allows it (e.g. Creative Commons), or where personal copies are permitted by your local law. Respect creators and YouTube\'s terms. This app does not bypass paid or DRM-protected content.</string>
@@ -109,7 +113,7 @@
         <item>Downloads that stream straight from YouTube\'s servers in resumable chunks, in a background service so it keeps going when you leave the app.</item>
         <item>Writes title, artist, year, the source link and the cover art into the file as tags. M4A and Opus are never re-encoded, so they stay exactly as YouTube serves them; MP3 is encoded on the phone. Optional extras (cut, silence trimming, loudness tags, editing the tags first) are in Advanced settings (gear icon).</item>
         <item>Saves it to Music/AudioSaver (album songs to Music/AudioSaver/Album name, with album and track number tags) through Android\'s MediaStore, so no storage permission is needed, then checks that the saved file is complete.</item>
-        <item>For a single video you choose what to save: Audio (M4A), Video (MP4) or both. For a video it also downloads YouTube\'s H.264 picture stream (up to the quality you pick, at most 1080p) and merges it with the audio into an MP4 on the phone - again without re-encoding. With both selected the audio is saved first, so a failed video never costs you the song. Mixes, albums and playlists are saved as audio.</item>
+        <item>You choose what to save: Audio (MP3 by default), Video (MP4) or both - for a single video and for every song of a mix, album or playlist. For a video it also downloads YouTube\'s H.264 picture stream (up to the quality you pick, at most 1080p) and merges it with the audio into an MP4 on the phone, without re-encoding. With both selected the audio is saved first, so a failed video never costs you the song. While downloading you see the speed and the time left.</item>
         <item>Every finished download - saved, partly saved or failed, with the reason - goes into the History (clock icon), stored only on the phone.</item>
     </string-array>
     <string name="info_errors_title">Why some downloads fail</string>
@@ -172,12 +176,12 @@
     <string name="settings_section_audio_sub">What kind of file songs are saved as</string>
     <string name="settings_section_edit">Cut and loudness</string>
     <string name="settings_section_edit_sub">Trim intros and silence, even out volume</string>
-    <string name="settings_format_m4a_title">M4A (AAC) · recommended</string>
-    <string name="settings_format_m4a">Plays everywhere. YouTube\'s own audio, saved as-is - no re-encoding, instant.</string>
+    <string name="settings_format_m4a_title">M4A (AAC) · original quality</string>
+    <string name="settings_format_m4a">YouTube\'s own audio saved as a standard M4A - no re-encoding, instant. Plays on phones and most players.</string>
     <string name="settings_format_opus_title">Opus · best quality</string>
     <string name="settings_format_opus">YouTube\'s higher-quality stream (about 160 kbps) as a tagged .opus file, not re-encoded. Needs a newer player; car stereos often can\'t play it.</string>
-    <string name="settings_format_mp3_title">MP3 · for old players</string>
-    <string name="settings_format_mp3">Re-encoded on the phone at 192 kbps for old car stereos and players. Takes a few seconds per song and loses a little quality.</string>
+    <string name="settings_format_mp3_title">MP3 · default, plays everywhere</string>
+    <string name="settings_format_mp3">Encoded on the phone at 192 kbps, so it plays on every player and old car stereo. Takes a few seconds per song after the download; a little quality is lost.</string>
     <string name="settings_trim">Cut start and end</string>
     <string name="settings_trim_hint">Shows start/end fields for single links, e.g. to skip a music video\'s intro. Cuts at audio frame boundaries, no re-encoding.</string>
     <string name="settings_silence">Trim silence</string>

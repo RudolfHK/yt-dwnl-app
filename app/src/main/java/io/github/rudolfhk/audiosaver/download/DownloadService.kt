@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import io.github.rudolfhk.audiosaver.audioSaverApp
 import io.github.rudolfhk.audiosaver.core.engine.FailureReason
@@ -76,7 +77,7 @@ class DownloadService : Service() {
                                 reported
                             }
                             controller.publish(state)
-                            if (state.isActive) notifications.updateProgress(state)
+                            if (state.isActive && shouldNotify((state as? DownloadState.Processing)?.step ?: state::class)) notifications.updateProgress(state)
                         }
                     } finally {
                         finish(controller.state.value)
@@ -99,11 +100,12 @@ class DownloadService : Service() {
                 timedOut = false
                 job = scope.launch {
                     try {
-                        val (request, processing) = pending
-                        controller.batchDownloader.run(request, processing) { reported ->
+                        val (request, options) = pending
+                        controller.batchDownloader.run(request, options) { reported ->
                             val state = if (reported.finished && timedOut) withTimeLimitReason(reported) else reported
                             controller.publishBatch(state)
-                            if (!state.finished) notifications.updateBatchProgress(state)
+                            val active = (state.items.getOrNull(state.activeIndex)?.status as? ItemStatus.Active)?.progress
+                            if (!state.finished && shouldNotify(state.activeIndex to active?.let { it::class })) notifications.updateBatchProgress(state)
                         }
                     } finally {
                         finishBatch(controller.batch.value)
@@ -114,6 +116,23 @@ class DownloadService : Service() {
         }
         // If the OS kills us anyway, don't restart with a null intent: the user can just retry.
         return START_NOT_STICKY
+    }
+
+    private var lastNotifiedAt = 0L
+    private var lastNotifiedPhase: Any? = null
+
+    /**
+     * Android drops notification updates beyond a few per second (and the last one can be the one
+     * lost), so progress is shown at most twice a second - a new phase always right away.
+     * Progress arrives from download threads, hence the lock.
+     */
+    @Synchronized
+    private fun shouldNotify(phase: Any): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (phase == lastNotifiedPhase && now - lastNotifiedAt < NOTIFY_INTERVAL_MS) return false
+        lastNotifiedAt = now
+        lastNotifiedPhase = phase
+        return true
     }
 
     private fun finish(finalState: DownloadState) {
@@ -151,6 +170,7 @@ class DownloadService : Service() {
     }
 
     companion object {
+        private const val NOTIFY_INTERVAL_MS = 500L
         private const val ACTION_START = "io.github.rudolfhk.audiosaver.START"
         private const val ACTION_START_BATCH = "io.github.rudolfhk.audiosaver.START_BATCH"
         private const val TIME_LIMIT_MESSAGE =

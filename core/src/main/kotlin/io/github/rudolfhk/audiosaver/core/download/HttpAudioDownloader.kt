@@ -77,8 +77,14 @@ class HttpAudioDownloader(
 
     /** Small downloads such as thumbnails: the whole body, at most [maxBytes]. */
     suspend fun fetchBytes(url: String, maxBytes: Int = 8 * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
+        // A malformed URL (from the extractor) is a failure like any other, not a crash.
+        val request = try {
+            Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
+        } catch (e: IllegalArgumentException) {
+            throw AudioSaveException(FailureReason.DOWNLOAD_FAILED, "Invalid URL: $url", e)
+        }
         try {
-            execute(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()) { code, body ->
+            execute(request) { code, body ->
                 if (code != 200) throw httpFailure(code)
                 val out = java.io.ByteArrayOutputStream()
                 val copied = copy(body, out, maxBytes.toLong() + 1) {}

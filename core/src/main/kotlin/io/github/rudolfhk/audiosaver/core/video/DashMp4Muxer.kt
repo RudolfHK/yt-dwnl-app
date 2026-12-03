@@ -9,7 +9,10 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 
-class MuxException(message: String) : IOException(message)
+open class MuxException(message: String) : IOException(message)
+
+/** The input is already a regular (non-fragmented) MP4: nothing to rewrite. */
+class NotFragmentedException(message: String) : MuxException(message)
 
 /**
  * Merges a video-only and an audio-only *fragmented* MP4 - the two DASH streams YouTube serves -
@@ -45,10 +48,15 @@ object DashMp4Muxer {
     }
 
     /**
-     * Rewrites YouTube's fragmented audio-only M4A as a regular M4A, keeping only the AAC frames
-     * inside [range] - a cut at frame boundaries (about 21 ms), nothing re-encoded.
+     * Rewrites YouTube's fragmented (DASH) audio-only M4A as a regular M4A - `ftyp, moov, mdat`
+     * with complete sample tables - keeping only the AAC frames inside [range] (a cut at frame
+     * boundaries, about 21 ms). Nothing is re-encoded. Many music players, car stereos and
+     * Windows can't play the fragmented layout (or show 0:00), so every saved M4A goes through
+     * this, whole track or not - like yt-dlp's FFmpeg "FixupM4a" step.
+     *
+     * @throws NotFragmentedException if [audio] is already a regular MP4.
      */
-    fun trimAudio(audio: File, output: File, range: TimeRange) {
+    fun trimAudio(audio: File, output: File, range: TimeRange = TimeRange.ALL) {
         RandomAccessFile(audio, "r").use { a ->
             write(listOf(readTrack(a, "audio", "soun").trimmed(range)), output, AUDIO_BRANDS)
         }
@@ -146,7 +154,7 @@ object DashMp4Muxer {
         if (findPath(trak, "mdia", "minf", "stbl", "stsd") == null) throw MuxException("The $label stream has no sample description")
 
         val mvex = moovChildren.firstOrNull { it.type == "mvex" }
-            ?: throw MuxException("The $label stream is not a fragmented MP4 (no mvex) - can't merge it")
+            ?: throw NotFragmentedException("The $label stream is not a fragmented MP4 (no mvex) - can't merge it")
         val trexBox = children(moov, (mvex.offset + mvex.headerSize).toInt(), (mvex.offset + mvex.size).toInt())
             .firstOrNull { it.type == "trex" } ?: throw MuxException("The $label stream has no trex")
         val trex = (trexBox.offset + trexBox.headerSize).toInt()

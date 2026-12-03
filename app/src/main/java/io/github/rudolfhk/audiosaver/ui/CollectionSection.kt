@@ -25,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -191,7 +192,16 @@ private fun BatchRow(row: BatchItemState) {
     val text = when (status) {
         ItemStatus.Queued -> stringResource(R.string.status_queued)
         is ItemStatus.Active -> phaseText(status.progress)
-        is ItemStatus.Saved -> "✓ " + (status.warning ?: status.saved.displayName)
+        is ItemStatus.Saved -> {
+            val video = status.video as? io.github.rudolfhk.audiosaver.core.pipeline.VideoResult.Saved
+            // "✓ Song.mp3 + 720p video", then whatever didn't go as asked (e.g. the video failed).
+            val files = if (video != null && video.saved != status.saved) {
+                stringResource(R.string.batch_saved_with_video, status.saved.displayName, video.height)
+            } else {
+                status.saved.displayName
+            }
+            "✓ " + listOfNotNull(files, status.warning).joinToString("\n")
+        }
         is ItemStatus.Failed -> "✗ ${status.reason.userTitle}: ${status.detail}"
         ItemStatus.Cancelled -> stringResource(R.string.status_cancelled)
     }
@@ -204,13 +214,20 @@ private fun BatchRow(row: BatchItemState) {
 }
 
 @Composable
-private fun phaseText(state: DownloadState): String = when (state) {
-    is DownloadState.Resolving -> stringResource(R.string.phase_resolving)
-    is DownloadState.Downloading -> state.fraction?.let { stringResource(R.string.percent, (it * 100).toInt()) }
-        ?: stringResource(R.string.progress_unknown, formatBytes(state.bytesDownloaded))
-    is DownloadState.Saving -> stringResource(R.string.phase_saving)
-    is DownloadState.Processing -> stringResource(state.step.label)
-    else -> ""
+private fun phaseText(state: DownloadState): String {
+    val context = LocalContext.current
+    return when (state) {
+        is DownloadState.Resolving -> stringResource(R.string.phase_resolving)
+        is DownloadState.Downloading -> listOfNotNull(
+            state.fraction?.let { stringResource(R.string.percent, (it * 100).toInt()) }
+                ?: stringResource(R.string.progress_unknown, formatBytes(state.bytesDownloaded)),
+            transferText(context, state.bytesPerSecond, state.secondsLeft),
+        ).joinToString(" · ")
+        is DownloadState.Saving -> stringResource(R.string.phase_saving)
+        is DownloadState.Merging -> stringResource(R.string.phase_merging)
+        is DownloadState.Processing -> listOfNotNull(stringResource(state.step.label), stepProgressText(context, state.fraction, state.secondsLeft)).joinToString(" ")
+        else -> ""
+    }
 }
 
 @Composable

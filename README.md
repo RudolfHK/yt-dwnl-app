@@ -14,9 +14,10 @@ No library, no accounts, no in-app playback, no browsing.
 
 - Kotlin + Jetpack Compose, minSdk 29 (Android 10), compile/target SDK 37 (Android 17)
 - Extraction: [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), behind a swappable interface
-- Output: AAC in M4A by default (YouTube's own audio stream, no re-encoding), with embedded title/artist/year tags and
-  the thumbnail as cover art, saved to `Music/AudioSaver` through MediaStore — **no storage permission**. Optionally
-  Opus (`.opus`, also not re-encoded) or MP3 (re-encoded on the phone).
+- Output: MP3 by default (encoded on the phone, plays on every player and car stereo), with embedded
+  title/artist/year tags and the thumbnail as cover art, saved to `Music/AudioSaver` through MediaStore — **no storage
+  permission**. Optionally M4A (YouTube's own AAC, not re-encoded, written as a standard M4A) or Opus (`.opus`, also
+  not re-encoded).
 - License: **GPL-3.0-or-later** (required by NewPipeExtractor, see below)
 
 ## Building
@@ -114,7 +115,11 @@ For a personal tool (or a FOSS app) that's fine, and the project is licensed acc
 fine for a closed-source or proprietary app — in that case the `engine-newpipe` module would have to be replaced by a
 non-GPL engine (the interface makes that mechanically easy, but no comparable non-GPL extractor exists today).
 
-### Audio format: why M4A/AAC as-is, no transcoding, no FFmpeg
+### Audio format: MP3 by default, M4A/Opus without re-encoding, no FFmpeg
+
+*Originally the app saved M4A only (below). Since December 2026 **MP3 is the default** — it plays on every player and
+car stereo, which matters more to most people than avoiding one generation of lossy coding — and M4A/Opus are
+options. The reasoning below still describes the M4A option.*
 
 YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 48 kbps (139) and Opus in WebM
 (249/250/251). The app picks the original-language, highest-bitrate **M4A** stream and saves it **without re-encoding**:
@@ -126,10 +131,14 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
   (`©nam` title, `©ART` artist, `aART` album artist, `©day` year, `©cmt` comment = the source URL). That is what
   Android's media scanner, TagLib (Navidrome), Jellyfin, foobar2000, iTunes etc. read for M4A, so that's what is written.
   The uploader's YouTube "Artist - Topic" suffix is stripped, so label uploads file under the real artist.
-- YouTube's M4A is DASH *fragmented* MP4 with brand `dash`. `Mp4Tagger` grows `moov` with the tags and fixes every
-  absolute offset behind it (`stco`/`co64`, `tfhd.base_data_offset`, `tfra`), and rewrites the brand to `M4A ` (what
-  yt-dlp's FFmpeg "FixupM4a" step does), all in one streaming pass. Its tests round-trip four real ffmpeg-produced MP4
-  layouts and check with ffprobe/ffmpeg that the tags read back and the **decoded audio is bit-identical**.
+- YouTube's M4A is DASH *fragmented* MP4 (brand `dash`, `sidx`, dozens of `moof`/`mdat` fragments). Many players —
+  Samsung Music, car head-units, Windows — can't play that layout or show 0:00. So every M4A is first rewritten as a
+  **regular M4A** (`ftyp, moov, mdat`, complete sample tables, `moov` first, brand `M4A `) by `DashMp4Muxer` — the
+  same thing yt-dlp's FFmpeg "FixupM4a" remux does — with the AAC frames copied untouched, then tagged by
+  `Mp4Tagger`. *(Until December 2026 the app only patched tags and brand into the fragmented file; on a test phone
+  M4A downloads were reported not to work on a real phone. Tests now check the saved file has no fragments, on the JVM and on an emulator.)*
+  `Mp4Tagger`'s own tests round-trip four real ffmpeg-produced MP4 layouts and check with ffprobe/ffmpeg that the tags
+  read back and the **decoded audio is bit-identical**.
 - If a video has no M4A stream (rare), the Opus stream is saved as a tagged `.opus` file instead, and the app says so.
   If tagging fails for an unexpected file layout, the untagged audio is still saved and the app says so.
 - Opus and MP3 are available as options (see *Advanced settings*). MP3 costs about 200 KB of pure-Java LAME (jump3r,
@@ -171,8 +180,11 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
 
 - The list loads automatically ~0.4 s after a list link appears (no request per keystroke). Everything selectable is
   ticked; deleted/private/members-only/live entries are shown but can't be ticked.
+- **Audio, video or both** for every ticked song — the same two checkboxes as for a single video (videos of a whole
+  mix are large; the screen says so). A song whose audio was saved but whose video failed counts as saved, with the
+  reason shown; the history records it as partly saved and its *Retry* asks only for the video.
 - **One batch at a time**, songs downloaded one after another in the same foreground service (notification:
-  "Song 3 of 12", Cancel all). A failing song is marked with its specific reason and the batch carries on — except on
+  "Song 3 of 12", the current song's percentage, speed and time left, Cancel all). A failing song is marked with its specific reason and the batch carries on — except on
   *rate-limited* or *confirm you're not a bot*, where it stops and marks the rest "Not attempted" instead of hammering
   YouTube. A 1 s pause between songs keeps the request rate polite. The summary offers *Retry failed (n)* (album
   songs keep their track numbers) and *Open folder*.
@@ -182,16 +194,21 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
 
 ## Audio, video or both (single videos)
 
-Two equal checkboxes, both remembered: **Audio (M4A)** and **Video (MP4)**. Any combination works; with neither the
+Two equal checkboxes, both remembered: **Audio** (MP3 by default) and **Video (MP4)**. Any combination works; with neither the
 download button is disabled and says why. The button follows the choice (*Download audio* / *Download video* /
 *Download audio + video*); the quality chips — *Best (up to 1080p)*, *720p*, *480p*, *360p* — appear when Video is on.
 The audio goes to `Music/AudioSaver/`, the MP4 to `Movies/AudioSaver/Artist - Title.mp4` (MediaStore Video
-collection, so galleries list it; still no storage permission). Mixes, albums and playlists are always saved as audio
-(the list says so when Video is selected).
+collection, so galleries list it; still no storage permission). Mixes, albums and playlists offer the same choice.
 
-**Why M4A and not MP3.** "Audio" is YouTube's own AAC stream in an M4A file, tagged, not re-encoded. MP3 would mean
-decoding and re-encoding (quality loss, an encoder library in the APK, slower) for no benefit: every phone, car and
-music server plays M4A.
+**Progress.** While downloading, the card and the notification show the percentage, the size, the **current speed**
+(sliding 4-second window, so it neither jumps nor lags) and the **time left** for everything still to download — shown
+once a second of data exists and only when the total size is known. Encoding an MP3 (or analysing loudness) shows
+its own percentage and time left. The notification is refreshed at most twice a second (Android drops faster
+updates, which used to leave it showing stale progress).
+
+**Which audio format.** "Audio" is MP3 by default: in practice not every car stereo and player handles M4A, and MP3
+plays everywhere. It costs a few seconds of encoding on the phone per song and one generation of lossy coding. M4A
+(YouTube's own AAC, not re-encoded) and Opus are one tap away in Advanced settings.
 
 **Video only** still downloads the audio stream — it's the MP4's soundtrack — but saves only the MP4. If the video
 can't be made, that's a normal failed download (red card, specific reason, *Retry*), not a half success.
@@ -255,7 +272,7 @@ Gear icon on the main screen. Everything is persisted; the defaults keep the app
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Audio format** | M4A | **M4A** (AAC as-is). **Opus**: YouTube's higher-quality stream (≈160 kbps, itag 251) remuxed from WebM into a standard Ogg Opus `.opus` file (RFC 7845) with Vorbis-comment tags and the cover — no re-encoding, bit-identical audio; needs a newer player. **MP3**: decoded with MediaCodec and encoded on the phone (LAME CBR 192 kbps, ID3v2.3 + ID3v1) for old car stereos; slower and a generation of lossy coding. With *Video* also ticked, the MP4 still gets YouTube's AAC (an extra ~3 MB download for Opus). If the chosen format isn't possible (no Opus stream, decoder missing), the song is saved in the next best format and the card says so. |
+| **Audio format** | MP3 | **MP3** (default): decoded with MediaCodec and encoded on the phone (LAME CBR 192 kbps, ID3v2.3 + ID3v1, cover); plays everywhere; shows encoding progress. Earlier installs that had M4A move to MP3 once; an Opus choice is kept. **M4A** (AAC as-is, rewritten as a standard M4A). **Opus**: YouTube's higher-quality stream (≈160 kbps, itag 251) remuxed from WebM into a standard Ogg Opus `.opus` file (RFC 7845) with Vorbis-comment tags and the cover — no re-encoding, bit-identical audio; needs a newer player. **MP3**: decoded with MediaCodec and encoded on the phone (LAME CBR 192 kbps, ID3v2.3 + ID3v1) for old car stereos; slower and a generation of lossy coding. With *Video* also ticked, the MP4 still gets YouTube's AAC (an extra ~3 MB download for Opus). If the chosen format isn't possible (no Opus stream, decoder missing), the song is saved in the next best format and the card says so. |
 | **Cut start and end** | off | Start/end fields (`m:ss`, `h:mm:ss`, `83`, `1:23.5`) under single links, e.g. to skip a music video's intro. M4A/Opus are cut at codec frame boundaries (≈20 ms) without re-encoding; Opus keeps the standard 80 ms pre-roll so the first sound is clean; MP3 is cut sample-exactly. Audio file only. |
 | **Trim silence** | off | Decodes once, finds where the sound starts and ends (peak below −50 dBFS, 150 ms margin kept) and cuts there, combined with a manual cut. Also for batches. |
 | **Loudness tags** | off | EBU R128 / ITU-R BS.1770 integrated loudness of the (cut) song → **ReplayGain 2.0** track gain/peak (reference −18 LUFS) in M4A (`----:com.apple.iTunes:REPLAYGAIN_*`) and MP3 (`TXXX`), **`R128_TRACK_GAIN`** in Opus (RFC 7845 forbids REPLAYGAIN_* there). The audio itself is unchanged; players with ReplayGain support play songs from different videos at a similar volume. Measured within 0.3 LU of ffmpeg's `ebur128`. |
@@ -272,6 +289,10 @@ Gear icon on the main screen. Everything is persisted; the defaults keep the app
   surfaces), defined once in `ui/Theme.kt` as full Material 3 light and dark schemes. Brand colours on every phone —
   no wallpaper ("dynamic") colours — and every text/background pair is at least WCAG AA (4.5:1). The window
   background, notification accent and icon use the same values, so there's no colour jump at launch.
+- **Launch splash (Android 12+):** set explicitly in the theme (`values-v31`) — the waveform glyph on a purple circle
+  over the app's background — as its own drawable, so the system never draws a copy of the old launcher icon it may
+  still have cached. CI builds now get a rising `versionCode` (the run number), so phones refresh everything they
+  cache per version; before, every build was version 1 and looked "unchanged" to the system.
 - **Icon:** a minimal sound waveform with a download arrow landing on a tray ("audio from a video, saved"), orange
   and white on a purple-to-black gradient. Adaptive icon with a monochrome layer for themed icons (Android 13+),
   everything inside the 66 dp safe zone; the notification icon is the same glyph.
@@ -299,17 +320,19 @@ Gear icon on the main screen. Everything is persisted; the defaults keep the app
 | `VideoOnDeviceTest` (5, **Android emulator, API 29 + 35, in CI**) | merges YouTube-style fixtures *on the device* and reads the result like a phone: `MediaMetadataRetriever` (duration, video + audio, 320×240, title/artist), `MediaExtractor` (both tracks demux to the end, seeking lands near the target), `MediaPlayer.prepare`; saves through the real MediaStore sink into `Movies/AudioSaver` and reads it back from there; checks Android reads the audio file's title/artist/album/track tags |
 | `VideoQualityTest` (5) | tallest H.264 within the ceiling (never VP9/AV1), 60 fps preferred, smallest if all are taller, no H.264 → none |
 | `VideoPipelineTest` (9, needs ffmpeg) | audio + merged, tagged, playable MP4; one progress bar over both, phase order; video HTTP failure keeps the audio; video only saves just the MP4; a failing video-only download is a real failure; no H.264 / not enough space / Opus-only audio reported without downloading the video; cancel mid-video leaves no temp or partial files |
-| `HistoryTest` (15) | saved-audio lookup for "only new songs"; one entry per finished download however many progress updates; title/artist kept; partial (audio ✓ video ✗), video-only, failures before a title was known; cancelled not recorded; batch songs recorded once each, cancelled ones skipped, retry runs recorded again; survives restart (newest first); corrupt/half-written lines skipped; 1000-entry cap with compaction; clear; "already saved" ignores failures; unknown future reasons read back; retry asks only for what failed |
-| `BatchDownloaderTest` (6) | settings reach every song but manual cut and tag dialog don't; order, carries on after a failure, stops on rate-limiting without further requests, cancel keeps finished songs and cancels the rest, album track numbers/folder/tags, retry-failed keeps album context |
+| `HistoryTest` (16) | batch songs with video record both files (retry asks only for what failed); saved-audio lookup for "only new songs"; one entry per finished download however many progress updates; title/artist kept; partial (audio ✓ video ✗), video-only, failures before a title was known; cancelled not recorded; batch songs recorded once each, cancelled ones skipped, retry runs recorded again; survives restart (newest first); corrupt/half-written lines skipped; 1000-entry cap with compaction; clear; "already saved" ignores failures; unknown future reasons read back; retry asks only for what failed |
+| `BatchDownloaderTest` (7) | audio + video per song (a failed video keeps the song, video-only fails like any download); settings reach every song but manual cut and tag dialog don't; order, carries on after a failure, stops on rate-limiting without further requests, cancel keeps finished songs and cancels the rest, album track numbers/folder/tags, retry-failed keeps album context |
 | `TitleParserTest` (7) | "Artist - Song (Official Video) [HD]", meaningful brackets kept, quoted titles, "- Topic" channels, no separator → channel is the artist, never strips everything, noise words inside names left alone |
 | `AudioAnalyzerTest` (6, needs ffmpeg) | integrated loudness within 0.3 LU of ffmpeg `ebur128` (quiet tone, loud noise, mono, 44.1 kHz); ReplayGain relative to −18 LUFS and R128 to −23 in Q7.8; peak; leading/trailing silence found with a margin; nothing to trim and silent files; time ranges |
 | `WebmOpusRemuxerTest` (6, needs ffmpeg) | WebM → Ogg Opus decodes to exactly the same samples (so Ogg CRC, pre-skip and end padding are right — breaking any of them fails it), tags/R128 gain/cover readable, a cover spanning several Ogg pages, cuts at packet boundaries, packet durations from the TOC byte, non-WebM rejected |
 | `Mp3ExporterTest` (3, needs ffmpeg) | 192 kbps with the same loudness and duration as the source, ID3 tags/ReplayGain/cover readable, mono and exact cuts |
 | `CoverGeometryTest` (5) | 16:9 picture area for videos (bars dropped), 16:9 → centre square, letterboxed 4:3 skips the black bars, a dark picture isn't mistaken for bars, largest thumbnail wins |
-| `ProcessingPipelineTest` (10, needs ffmpeg) | end to end over HTTP: cancelling the tag dialog stops a running download at once (not after it finished); Opus with smart title + cover + R128; MP3 with ReplayGain matching ffmpeg; silence trimming without re-encoding; Opus cut; edited tags written; cancelling the tag dialog saves nothing and leaves no temp files; fallbacks (no Opus stream, no decoder, thumbnail 404) never cost the song; smart titles/cover off; Opus audio + video downloads AAC for the MP4, one progress bar over three downloads, the MP4's cover 1280×720 while the song's is 720×720 |
+| `ProcessingPipelineTest` (14, needs ffmpeg) | end to end over HTTP: **M4A saved as a regular MP4** (no fragments, moov first, 7 s, audio sample-identical to YouTube's, tags + cover), an already-regular M4A kept (and a cut on it reported); speed and time left reported after a second of a throttled download; a mix with audio + video saves both for every song; a missing largest thumbnail falls back to the next (an invalid thumbnail URL no longer fails the download); cancelling the tag dialog stops a running download at once (not after it finished); Opus with smart title + cover + R128; MP3 with ReplayGain matching ffmpeg; silence trimming without re-encoding; Opus cut; edited tags written; cancelling the tag dialog saves nothing and leaves no temp files; fallbacks (no Opus stream, no decoder, thumbnail 404) never cost the song; smart titles/cover off; Opus audio + video downloads AAC for the MP4, one progress bar over three downloads, the MP4's cover 1280×720 while the song's is 720×720 |
 | `TimeCodesTest` (3) | `m:ss` / `h:mm:ss` / seconds / fractions, invalid input, ranges |
 | `UpdateCheckerTest` (8) | nothing newer, newer extractor than the pinned commit date, release on the pinned day isn't newer, newer app wins the hint, prereleases ignored, HTTP errors/garbage throw, version comparison, once a day |
 | `AudioProcessingOnDeviceTest` (7, **Android emulator, API 29 + 35, in CI**) | MediaCodec decodes AAC and Opus (rate, channels, length); loudness and silence through MediaCodec match ffmpeg; Bitmap cover crop skips letterbox bars (square for songs, 16:9 for videos); Android reads covers from M4A and MP3 (`getEmbeddedPicture`), Opus tags, MediaExtractor/MediaPlayer accept the Opus/MP3/cut M4A; MediaStore keeps `.opus` / `.mp3` names |
+| `TransferRateTest` (6) | nothing before a second of data, follows speed changes within the window, smooths bursts, no estimate when stalled or the size is unknown, absurd estimates hidden, restart resets; "1.8 MB/s" / "3 min 05 s" formatting |
+| `PipelineOnDeviceTest` (4, **Android emulator, API 29 + 35, in CI**) | the whole pipeline on Android (MediaCodec, Bitmap cropper, MediaStore; YouTube replaced by an interceptor serving fixtures with Range support), each saved file read back through its `content://` URI with `MediaMetadataRetriever` and `MediaPlayer`: MP3 (default) with tags and cover; **M4A as a regular file** (no `moof`, `moov` first, right duration, cover); Opus; audio + video |
 | `HttpAudioDownloaderTest` (22) | chunked Range download, determinate vs indeterminate progress, server ignoring Range, resume after mid-chunk disconnect, 403 / 429, persistent network failure, empty responses, prompt cancel of a stalled read; request styles: NewPipe player style (POST, `range`/`rn` parameters, headers), fallback after a refusal that sticks for later chunks, a server ignoring the range parameter detected, refusal by every style names them, fallback for unknown sizes; parallel: same bytes over ≤3 connections, first chunk alone, progress monotonic, one connection by default, 429 drops back to one and finishes, 429 with one connection is a real rate-limit failure, Range-ignoring host falls back, player style with unique `rn` across connections, a refusal moves every connection to the next style once |
 | `AudioDownloadPipelineTest` (10) | phase order, tagged output, temp-file cleanup, extractor error pass-through (no download attempted), untaggable → saved with warning, WebM path, lying/failing storage → STORAGE error, cancel → Cancelled, file-name sanitising |
 | `NewPipeExtractionEngineTest` (12) | Opus stream choice (original track, highest bitrate, progressive only); NewPipe exception → `FailureReason` mapping keeps the original message; stream choice (original track, M4A over Opus, bitrate, progressive only); "- Topic" cleanup; playlist entries → items (incl. `&list=` URLs), non-downloadable entries, album title prefix; only progressive MP4 video-only streams offered, size from itag data or the "1080p60" label |
@@ -388,19 +411,23 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     help, ⓘ the version, build date, libraries and the GitHub link (opens the browser). A downloaded video shows a
     16:9 cover in the gallery, the song a square one. Light and dark mode both use orange/purple; the launcher icon
     is the waveform-with-arrow, and with themed icons on it follows the wallpaper.
-21. **Tablet / dark mode.** On a tablet or in landscape on a foldable: downloader and history side by side, content
+21. **This round's fixes.** Fresh install: Settings shows **MP3** selected; downloads end in *Encoding MP3… 45% · 12 s
+    left* and play in any player and in the car. Switch to M4A: the `.m4a` plays in Samsung Music / the car / Windows
+    with the right length. During any download the card and the notification show e.g. "1.8 MB/s · 12 s left". Paste a
+    mix link: the Audio/Video checkboxes are there; tick Video and download 2 songs: each gives an MP3 and an MP4.
+    Launch the app on Android 12+: the splash shows the waveform icon on a purple circle, never the old note icon.
+22. **Tablet / dark mode.** On a tablet or in landscape on a foldable: downloader and history side by side, content
     not stretched across the screen. In dark mode no white flash at launch; on Android 13+ with themed icons on, the
     launcher icon follows the wallpaper colours.
-22. **Robustness extras.** Lock the screen / switch apps mid-download (it continues); rotate during a download (progress
+23. **Robustness extras.** Lock the screen / switch apps mid-download (it continues); rotate during a download (progress
    survives); deny the notification permission (download still works, just without a notification).
 
 ## Known limitations
 
 - Age-restricted, members-only, kids-only and private videos can't be downloaded (no login, by design).
 - YouTube may answer "Sign in to confirm you're not a bot" for some networks/IPs; the app reports exactly that.
-- Saved M4A keeps YouTube's fragmented MP4 layout (tags and brand fixed up, audio untouched). All common players and
-  taggers handle it; a few very old players may show the duration only after a full scan. (A cut M4A is rewritten as
-  a regular MP4.)
+- If YouTube ever served an M4A that the rewrite can't read, the file is saved in YouTube's layout with a warning
+  that some players may not play it (the song is never lost over this).
 - MP3 export re-encodes with a pure-Java LAME: a 4-minute song takes several seconds on a mid-range phone, longer on
   old ones. M4A or Opus are instant and lossless with respect to what YouTube serves.
 - Cuts of M4A/Opus snap to codec frames (≈20–23 ms); that's inaudible, but not sample-exact.

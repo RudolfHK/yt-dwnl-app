@@ -9,7 +9,11 @@ object CoverGeometry {
     data class Area(val left: Int, val top: Int, val width: Int, val height: Int)
 
     /** The largest thumbnail: YouTube's maxres is 1280x720 and has no letterbox bars. */
-    fun best(thumbnails: List<Thumbnail>): Thumbnail? = thumbnails.maxByOrNull { it.width.toLong() * it.height }
+    fun best(thumbnails: List<Thumbnail>): Thumbnail? = byPreference(thumbnails).firstOrNull()
+
+    /** Largest first, each URL once - the order to try them in. */
+    fun byPreference(thumbnails: List<Thumbnail>): List<Thumbnail> =
+        thumbnails.distinctBy { it.url }.sortedByDescending { it.width.toLong() * it.height }
 
     /**
      * Centre square of the picture area. YouTube's smaller thumbnails are 4:3 with black bars above

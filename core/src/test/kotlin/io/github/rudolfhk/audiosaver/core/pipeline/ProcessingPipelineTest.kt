@@ -62,6 +62,8 @@ class ProcessingPipelineTest {
                 "-filter_complex", "[1]aformat=channel_layouts=stereo[s];[0][s][2]concat=n=3:v=0:a=1",
             )
             FfmpegTools.make(File(fixtures, "a.m4a"), *padded, "-c:a", "aac", "-b:a", "128k", "-f", "mp4", *dash)
+            // Already a regular MP4 (not DASH): must be saved as it is.
+            FfmpegTools.make(File(fixtures, "plain.m4a"), *padded, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4")
             FfmpegTools.make(File(fixtures, "a.webm"), *padded, "-c:a", "libopus", "-b:a", "128k", "-f", "webm")
             FfmpegTools.make(File(fixtures, "v.mp4"), "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25", "-t", "7", "-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p", "-an", "-f", "mp4", *dash)
             FfmpegTools.make(File(fixtures, "thumb.jpg"), "-f", "lavfi", "-i", "testsrc=size=1280x720", "-frames:v", "1")
@@ -72,7 +74,9 @@ class ProcessingPipelineTest {
     private val requested = Collections.synchronizedList(mutableListOf<String>())
     private val states = Collections.synchronizedList(mutableListOf<DownloadState>())
     private var thumbStatus = 200
+    private var smallThumbStatus = 200
     @Volatile private var slowAudio = false
+    @Volatile private var audioThrottleBytes = 1638L // per 100 ms
     private val videoId = VideoId.of("aqz-KE-bpKQ")
 
     @Before fun start() {
@@ -82,9 +86,10 @@ class ProcessingPipelineTest {
                 val path = request.url.encodedPath
                 requested += path
                 if (path == "/thumb" && thumbStatus != 200) return MockResponse.Builder().code(thumbStatus).build()
-                val file = File(fixtures, mapOf("/m4a" to "a.m4a", "/opus" to "a.webm", "/video" to "v.mp4", "/thumb" to "thumb.jpg").getValue(path))
+                if (path == "/thumb-small" && smallThumbStatus != 200) return MockResponse.Builder().code(smallThumbStatus).build()
+                val file = File(fixtures, mapOf("/m4a" to "a.m4a", "/plain" to "plain.m4a", "/thumb-small" to "thumb.jpg", "/opus" to "a.webm", "/video" to "v.mp4", "/thumb" to "thumb.jpg").getValue(path))
                 return MockResponse.Builder().body(Buffer().write(file.readBytes()))
-                    .apply { if (slowAudio && path == "/m4a") throttleBody(4096, 250, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    .apply { if (slowAudio && path == "/m4a") throttleBody(audioThrottleBytes, 100, java.util.concurrent.TimeUnit.MILLISECONDS) }
                     .build()
             }
         }
@@ -93,15 +98,19 @@ class ProcessingPipelineTest {
 
     @After fun stop() = server.close()
 
-    private fun engine(withOpus: Boolean = true) = object : ExtractionEngine {
+    private fun engine(withOpus: Boolean = true, m4a: String = "/m4a") = object : ExtractionEngine {
         override val description = "fake"
         override suspend fun resolve(videoId: VideoId) = ResolvedAudio(
             videoId, "Blender - Big Buck Bunny (Official Video) [HD]", "Blender Foundation", 2008, 7,
-            AudioStreamSource(server.url("/m4a").toString(), AudioContainer.M4A, "mp4a.40.2", 128_000, File(fixtures, "a.m4a").length()),
+            AudioStreamSource(server.url(m4a).toString(), AudioContainer.M4A, "mp4a.40.2", 128_000, File(fixtures, if (m4a == "/m4a") "a.m4a" else "plain.m4a").length()),
             videoStreams = listOf(VideoStreamSource(server.url("/video").toString(), 320, 240, 25, "avc1.4d401e", 300_000, File(fixtures, "v.mp4").length())),
             opusStream = if (withOpus) AudioStreamSource(server.url("/opus").toString(), AudioContainer.WEBM_OPUS, "opus", 128_000, File(fixtures, "a.webm").length()) else null,
             channel = "Blender Foundation",
-            thumbnails = listOf(Thumbnail(server.url("/thumb").toString(), 1280, 720), Thumbnail("unused", 120, 90)),
+            thumbnails = listOf(
+                Thumbnail(server.url("/thumb").toString(), 1280, 720),
+                Thumbnail(server.url("/thumb-small").toString(), 480, 360),
+                Thumbnail("not a url", 120, 90),
+            ),
         )
 
         override suspend fun listCollection(ref: CollectionRef, page: PageToken?) = error("not used")
@@ -143,6 +152,52 @@ class ProcessingPipelineTest {
 
     private fun savedFile(done: DownloadState.Done) = File(out, done.saved!!.displayName)
 
+    /** Top-level MP4 boxes in file order. */
+    private fun topLevelBoxes(file: File): List<String> {
+        val out = mutableListOf<String>()
+        java.io.RandomAccessFile(file, "r").use { f ->
+            var pos = 0L
+            while (pos + 8 <= f.length()) {
+                f.seek(pos)
+                var size = f.readInt().toLong() and 0xFFFFFFFFL
+                val type = ByteArray(4).also { f.readFully(it) }.toString(Charsets.ISO_8859_1)
+                if (size == 1L) size = f.readLong()
+                if (size == 0L) size = f.length() - pos
+                out += type
+                pos += size
+            }
+        }
+        return out
+    }
+
+    @Test fun `m4a is saved as a regular mp4 that every player understands`() {
+        val done = assertIs<DownloadState.Done>(run(Processing(audioFormat = AudioFormat.M4A)))
+        val file = savedFile(done)
+        assertTrue(file.name.endsWith(".m4a"))
+        assertNull(done.taggingWarning)
+        val boxes = topLevelBoxes(file)
+        assertTrue("moof" !in boxes && "sidx" !in boxes, "still fragmented DASH: $boxes")
+        assertTrue(boxes.indexOf("moov") in 0 until boxes.indexOf("mdat"), "moov must come first: $boxes")
+        assertEquals("M4A ", file.readBytes().copyOfRange(8, 12).toString(Charsets.ISO_8859_1), "major brand")
+        assertTrue(abs(FfmpegTools.durationSeconds(file) - 7.0) < 0.05, "duration ${FfmpegTools.durationSeconds(file)}")
+        assertEquals("", FfmpegTools.decodeErrors(file))
+        assertTrue(FfmpegTools.decodedPcm(File(fixtures, "a.m4a")).contentEquals(FfmpegTools.decodedPcm(file)), "audio must be YouTube's, untouched")
+        assertEquals("Big Buck Bunny", FfmpegTools.probeTags(file, "format_tags")["title"])
+        assertTrue("mjpeg" in FfmpegTools.probe(file, "stream=codec_name"), "cover")
+    }
+
+    @Test fun `an m4a that is already regular is kept as it is`() {
+        val done = assertIs<DownloadState.Done>(run(Processing(audioFormat = AudioFormat.M4A), engine = engine(m4a = "/plain")))
+        assertNull(done.taggingWarning)
+        val file = savedFile(done)
+        assertTrue("moof" !in topLevelBoxes(file))
+        assertTrue(FfmpegTools.decodedPcm(File(fixtures, "plain.m4a")).contentEquals(FfmpegTools.decodedPcm(file)))
+        // ...but it can't be cut, and says so.
+        states.clear()
+        val cut = assertIs<DownloadState.Done>(run(Processing(audioFormat = AudioFormat.M4A, trim = io.github.rudolfhk.audiosaver.core.audio.TimeRange(1_000, 3_000)), engine = engine(m4a = "/plain")))
+        assertTrue(cut.taggingWarning!!.contains("Couldn't cut"), cut.taggingWarning)
+    }
+
     @Test fun `opus with smart title, cover and replaygain`() {
         val done = assertIs<DownloadState.Done>(run(Processing(audioFormat = AudioFormat.OPUS, replayGain = true)))
         assertEquals("Blender - Big Buck Bunny.opus", done.saved!!.displayName, "smart title: noise stripped, artist from the title")
@@ -166,7 +221,10 @@ class ProcessingPipelineTest {
         val gain = tags["replaygain_track_gain"]!!.removeSuffix(" dB").toDouble()
         val expected = -18.0 - FfmpegTools.integratedLoudness(File(fixtures, "a.m4a"))
         assertTrue(abs(gain - expected) < 0.5, "gain $gain vs expected $expected")
-        assertTrue(states.any { it is DownloadState.Processing && it.step == ProcessingStep.ENCODING_MP3 })
+        val encoding = states.filterIsInstance<DownloadState.Processing>().filter { it.step == ProcessingStep.ENCODING_MP3 }
+        assertTrue(encoding.isNotEmpty())
+        assertEquals(0f, encoding.first().fraction, "the track length is known, so the step shows a percentage")
+        assertTrue(encoding.all { (it.fraction ?: 0f) < 1f }, "never 100 % before it's done")
     }
 
     @Test fun `silence trimming removes the intro and outro without re-encoding`() {
@@ -212,6 +270,35 @@ class ProcessingPipelineTest {
         assertTrue(out.listFiles().orEmpty().isEmpty())
     }
 
+    @Test fun `download reports speed and time left once it has a second of data`() {
+        slowAudio = true
+        audioThrottleBytes = 4_096 // ~40 kB/s, so the 69 kB audio takes about 1.7 s
+        assertIs<DownloadState.Done>(run(Processing(audioFormat = AudioFormat.M4A, coverArt = false)))
+        val downloading = states.filterIsInstance<DownloadState.Downloading>()
+        assertNull(downloading.first().bytesPerSecond, "nothing to say at the start")
+        val measured = downloading.filter { it.bytesPerSecond != null }
+        assertTrue(measured.isNotEmpty(), "no speed reported: $downloading")
+        assertTrue(measured.all { it.bytesPerSecond!! in 20_000L..80_000L }, measured.map { it.bytesPerSecond }.toString())
+        assertTrue(measured.any { it.secondsLeft != null && it.secondsLeft!! <= 2 }, measured.map { it.secondsLeft }.toString())
+    }
+
+    @Test fun `a mix with audio and video saves both files for every song`() {
+        val pipeline = AudioDownloadPipeline(engine(), HttpAudioDownloader(OkHttpClient()), DirectoryAudioSink(out), File(tmp.root, "work"), Toolkit(FfmpegPcmDecoder(), cropper))
+        val ref = io.github.rudolfhk.audiosaver.core.link.CollectionRef("RDaqz-KE-bpKQ", io.github.rudolfhk.audiosaver.core.link.CollectionKind.MIX, videoId)
+        val items = listOf("aqz-KE-bpKQ", "YE7VzlLtp-4").map { io.github.rudolfhk.audiosaver.core.engine.CollectionItem(VideoId.of(it), "Song $it", "Blender", 7) }
+        val request = BatchRequest.forSelection("Mix - Blender", ref.kind, null, items, items.map { it.videoId }.toSet())
+        val batchStates = mutableListOf<BatchState>()
+        runBlocking { BatchDownloader(pipeline, pauseBetweenItemsMs = 0).run(request, DownloadOptions(video = VideoQuality.P360, processing = Processing(audioFormat = AudioFormat.M4A))) { batchStates += it } }
+        val final = batchStates.last()
+        assertEquals(2, final.savedCount)
+        final.items.forEach { item ->
+            val saved = assertIs<ItemStatus.Saved>(item.status)
+            assertTrue(saved.saved.displayName.endsWith(".m4a"))
+            val video = assertIs<VideoResult.Saved>(saved.video)
+            assertEquals(listOf("h264", "aac", "mjpeg"), FfmpegTools.probe(File(File(out, "video"), video.saved.displayName), "stream=codec_name"))
+        }
+    }
+
     @Test fun `fallbacks never cost the song`() {
         // No Opus stream -> M4A
         var done = assertIs<DownloadState.Done>(run(Processing(audioFormat = AudioFormat.OPUS), engine = engine(withOpus = false)))
@@ -222,9 +309,16 @@ class ProcessingPipelineTest {
         done = assertIs<DownloadState.Done>(run(Processing(audioFormat = AudioFormat.MP3, replayGain = true), toolkit = Toolkit(null, cropper)))
         assertTrue(done.saved!!.displayName.endsWith(".m4a"))
         assertTrue(done.taggingWarning!!.contains("decoder"), done.taggingWarning)
-        // Thumbnail fails -> no cover, still saved
+        // Largest thumbnail missing (YouTube's "maxres" often is) -> the next one becomes the cover
         states.clear()
         thumbStatus = 404
+        done = assertIs<DownloadState.Done>(run(Processing()))
+        assertNull(done.taggingWarning)
+        assertTrue("/thumb-small" in requested)
+        assertTrue(FfmpegTools.probe(savedFile(done), "stream=codec_name").contains("mjpeg"))
+        // Every thumbnail fails (one isn't even a valid URL) -> no cover, still saved
+        states.clear()
+        smallThumbStatus = 404
         done = assertIs<DownloadState.Done>(run(Processing()))
         assertTrue(done.taggingWarning!!.startsWith("No cover art"), done.taggingWarning)
         assertTrue(FfmpegTools.probe(savedFile(done), "stream=codec_name").none { it == "mjpeg" })

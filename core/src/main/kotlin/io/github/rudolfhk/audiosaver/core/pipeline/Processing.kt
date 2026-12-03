@@ -70,3 +70,6 @@ class Toolkit(
 
 /** Slow steps after the download, so the UI can say what's happening. */
 enum class ProcessingStep { WAITING_FOR_TAGS, ANALYZING, ENCODING_MP3, REMUXING_OPUS }
+
+/** A step and, when it can be measured, how far it got and how long it still takes. */
+data class StepProgress(val step: ProcessingStep, val fraction: Float? = null, val secondsLeft: Long? = null)

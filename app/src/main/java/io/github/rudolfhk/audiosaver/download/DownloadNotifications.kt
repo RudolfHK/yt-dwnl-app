@@ -20,6 +20,8 @@ import io.github.rudolfhk.audiosaver.core.pipeline.ItemStatus
 import io.github.rudolfhk.audiosaver.core.pipeline.VideoResult
 import io.github.rudolfhk.audiosaver.ui.formatBytes
 import io.github.rudolfhk.audiosaver.ui.label
+import io.github.rudolfhk.audiosaver.ui.stepProgressText
+import io.github.rudolfhk.audiosaver.ui.transferText
 
 internal class DownloadNotifications(private val context: Context) {
 
@@ -56,11 +58,12 @@ internal class DownloadNotifications(private val context: Context) {
                     builder.setProgress(0, 0, true)
                     context.getString(R.string.progress_unknown, formatBytes(state.bytesDownloaded))
                 }
+                val withSpeed = listOfNotNull(text, transferText(context, state.bytesPerSecond, state.secondsLeft)).joinToString(" · ")
                 builder.setContentText(
                     when {
-                        state.videoOnly -> context.getString(R.string.video_only_prefix, text)
-                        state.withVideo -> context.getString(R.string.with_video_prefix, text)
-                        else -> text
+                        state.videoOnly -> context.getString(R.string.video_only_prefix, withSpeed)
+                        state.withVideo -> context.getString(R.string.with_video_prefix, withSpeed)
+                        else -> withSpeed
                     },
                 )
             }
@@ -70,9 +73,12 @@ internal class DownloadNotifications(private val context: Context) {
             is DownloadState.Merging -> builder.setContentTitle(state.title)
                 .setContentText(context.getString(R.string.phase_merging))
                 .setProgress(0, 0, true)
-            is DownloadState.Processing -> builder.setContentTitle(state.title)
-                .setContentText(context.getString(state.step.label))
-                .setProgress(0, 0, true)
+            is DownloadState.Processing -> {
+                val fraction = state.fraction
+                builder.setContentTitle(state.title)
+                    .setContentText(listOfNotNull(context.getString(state.step.label), stepProgressText(context, fraction, state.secondsLeft)).joinToString(" "))
+                if (fraction != null) builder.setProgress(1000, (fraction * 1000).toInt(), false) else builder.setProgress(0, 0, true)
+            }
             else -> builder.setContentTitle(context.getString(R.string.phase_resolving)).setProgress(0, 0, true)
         }
         return builder.build()
@@ -127,10 +133,20 @@ internal class DownloadNotifications(private val context: Context) {
         val position = (state.activeIndex.takeIf { it >= 0 } ?: state.processedCount) + 1
         return builder
             .setContentTitle(context.getString(R.string.batch_progress, position.coerceAtMost(state.total), state.total))
-            .setContentText(active?.entry?.item?.title ?: state.title)
+            .setContentText(listOfNotNull(active?.entry?.item?.title ?: state.title, current?.let(::shortPhase)).joinToString(" · "))
             .setSubText(state.title)
             .setProgress(1000, overall, false)
             .build()
+    }
+
+    /** "45% · 1.2 MB/s · 5 s left" for the song a batch is on; null when there's nothing useful to add. */
+    private fun shortPhase(state: DownloadState): String? = when (state) {
+        is DownloadState.Downloading -> listOfNotNull(
+            state.fraction?.let { context.getString(R.string.percent, (it * 100).toInt()) },
+            transferText(context, state.bytesPerSecond, state.secondsLeft),
+        ).joinToString(" · ").ifEmpty { null }
+        is DownloadState.Processing -> listOfNotNull(context.getString(state.step.label), stepProgressText(context, state.fraction, state.secondsLeft)).joinToString(" ")
+        else -> null
     }
 
     fun updateBatchProgress(state: BatchState) = notify(PROGRESS_ID, batchProgress(state))

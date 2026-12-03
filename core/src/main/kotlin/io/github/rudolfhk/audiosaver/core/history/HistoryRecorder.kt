@@ -49,10 +49,18 @@ class HistoryRecorder(private val clock: () -> Long = System::currentTimeMillis)
             batchRun = runId
             recordedBatchItems.clear()
         }
+        val options = state.options
         return state.items.mapIndexedNotNull { index, item ->
-            val outcome = when (val status = item.status) {
-                is ItemStatus.Saved -> FileOutcome.saved(status.saved)
-                is ItemStatus.Failed -> FileOutcome.failed(status.reason, status.detail)
+            val (audio, video) = when (val status = item.status) {
+                is ItemStatus.Saved -> if (options.saveAudio) {
+                    FileOutcome.saved(status.saved) to if (options.saveVideo) videoOutcome(status.video) else null
+                } else {
+                    null to FileOutcome.saved(status.saved, (status.video as? VideoResult.Saved)?.let { "${it.height}p" })
+                }
+                is ItemStatus.Failed -> {
+                    val failed = FileOutcome.failed(status.reason, status.detail)
+                    (if (options.saveAudio) failed else null) to (if (options.saveVideo) failed else null)
+                }
                 else -> return@mapIndexedNotNull null
             }
             if (!recordedBatchItems.add(index)) return@mapIndexedNotNull null
@@ -62,9 +70,17 @@ class HistoryRecorder(private val clock: () -> Long = System::currentTimeMillis)
                 title = item.entry.item.title,
                 artist = item.entry.item.uploader,
                 collection = state.title,
-                audio = outcome,
+                audio = audio,
+                video = video,
+                videoQuality = options.video?.name,
             )
         }
+    }
+
+    private fun videoOutcome(video: VideoResult?): FileOutcome = when (video) {
+        is VideoResult.Saved -> FileOutcome.saved(video.saved, "${video.height}p")
+        is VideoResult.Failed -> FileOutcome.failed(video.reason, video.detail)
+        null -> FileOutcome.failed(FailureReason.UNKNOWN, "Finished without a video result")
     }
 
     private fun singleEntry(videoId: VideoId, options: DownloadOptions, done: DownloadState.Done): HistoryEntry {

@@ -2,6 +2,7 @@ package io.github.rudolfhk.audiosaver.core.pipeline
 
 import io.github.rudolfhk.audiosaver.core.download.HttpAudioDownloader
 import io.github.rudolfhk.audiosaver.core.engine.AudioContainer
+import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import io.github.rudolfhk.audiosaver.core.engine.AudioSaveException
 import io.github.rudolfhk.audiosaver.core.engine.AudioStreamSource
 import io.github.rudolfhk.audiosaver.core.engine.CollectionItem
@@ -166,10 +167,27 @@ class BatchDownloaderTest {
     @Test fun `processing settings reach every song, manual trim and tag review don't`() {
         val processing = Processing(audioFormat = AudioFormat.OPUS, trim = io.github.rudolfhk.audiosaver.core.audio.TimeRange(0, 100), reviewTags = true)
         assertEquals(Processing(audioFormat = AudioFormat.OPUS), BatchDownloader.forBatch(processing))
-        runBlocking { downloader().run(mix("aaaaaaaaaaa", "bbbbbbbbbbb"), processing) { states += it } }
+        runBlocking { downloader().run(mix("aaaaaaaaaaa", "bbbbbbbbbbb"), DownloadOptions(processing = processing)) { states += it } }
         val final = states.last()
         assertEquals(2, final.savedCount)
         // The fake engine has no Opus stream: the format setting arrived and fell back per song.
         assertTrue(final.items.all { (it.status as ItemStatus.Saved).warning!!.contains("no Opus stream") })
+    }
+
+    @Test fun `audio plus video - a failed video doesn't cost the song, video only fails like any download`() {
+        // The fake engine offers no video streams, so every video part fails.
+        runBlocking { downloader().run(mix("aaaaaaaaaaa", "bbbbbbbbbbb"), DownloadOptions(video = VideoQuality.BEST)) { states += it } }
+        var final = states.last()
+        assertEquals(DownloadOptions(video = VideoQuality.BEST), final.options)
+        assertEquals(2, final.savedCount, "the audio was saved")
+        final.items.forEach { item ->
+            val saved = assertIs<ItemStatus.Saved>(item.status)
+            assertIs<VideoResult.Failed>(saved.video)
+            assertTrue(saved.warning!!.startsWith("Video failed: "), saved.warning)
+        }
+        states.clear()
+        runBlocking { downloader().run(mix("ccccccccccc"), DownloadOptions.videoOnly(VideoQuality.BEST)) { states += it } }
+        final = states.last()
+        assertEquals(FailureReason.NO_VIDEO_STREAM, assertIs<ItemStatus.Failed>(final.items.single().status).reason)
     }
 }

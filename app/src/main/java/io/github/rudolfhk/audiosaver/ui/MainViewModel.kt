@@ -158,6 +158,13 @@ class MainViewModel(
         return DownloadOptions(saveAudio = _saveAudio.value, video = video, processing = s.processing(trim))
     }
 
+    /** A mix/album/playlist: the same audio/video choice as a single link; never a cut or the tag dialog. */
+    private fun batchOptions(): DownloadOptions? {
+        val video = _videoQuality.value.takeIf { _saveVideo.value }
+        if (!_saveAudio.value && video == null) return null
+        return DownloadOptions(saveAudio = _saveAudio.value, video = video, processing = advanced.current.processing())
+    }
+
     /** For retries that don't repeat a specific earlier request: today's settings, no cut, no dialog. */
     private fun currentProcessing() = advanced.current.processing().copy(trim = TimeRange.ALL, reviewTags = false)
 
@@ -310,7 +317,8 @@ class MainViewModel(
             is Target.Single -> singleOptions()?.let { controller.start(context, t.videoId, it) }
             is Target.Collection -> {
                 val listing = (_collection.value as? CollectionUi.Loaded)?.listing ?: return
-                controller.startBatch(context, listing.toBatchRequest(), advanced.current.processing())
+                val options = batchOptions() ?: return
+                controller.startBatch(context, listing.toBatchRequest(), options)
             }
             Target.None -> Unit
         }
@@ -346,7 +354,7 @@ class MainViewModel(
     fun retryFailed(context: Context) {
         val finished = controller.batch.value?.takeIf { it.finished } ?: return
         val failed = finished.failedEntries.ifEmpty { return }
-        controller.startBatch(context, BatchRequest(finished.title, finished.kind, failed), controller.lastBatchProcessing)
+        controller.startBatch(context, BatchRequest(finished.title, finished.kind, failed), controller.lastBatchOptions)
     }
 
     /** Back from the batch summary to the song list (e.g. to pick more songs). */

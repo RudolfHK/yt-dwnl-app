@@ -4,4 +4,6 @@
     <color name="window_background">#FFFFF8F5</color>
     <!-- Brand orange: notification accent. -->
     <color name="brand_orange">#FFE8630A</color>
+    <!-- The icon background's purple, behind the glyph on the launch splash. -->
+    <color name="splash_icon_background">#FF2A1145</color>
 </resources>
