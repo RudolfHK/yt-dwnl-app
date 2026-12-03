@@ -45,7 +45,7 @@ class FailureExplainerTest {
         assertEquals("Your phone's storage is full", title(FailureReason.STORAGE, "write failed: ENOSPC (No space left on device)"))
         assertEquals("Your phone's storage is full", title(FailureReason.STORAGE, "Not enough free space for the 1080p video: it needs about 900 MB while working, 120 MB are free."))
         assertEquals("Android didn't allow saving the file", title(FailureReason.STORAGE, "Permission denied"))
-        assertEquals("Couldn't save the file", title(FailureReason.STORAGE, "MediaStore refused to create \"x.mp3\" in Music/ReelTune"))
+        assertEquals("Couldn't save the file", title(FailureReason.STORAGE, "MediaStore refused to create \"x.mp3\" in Music/MediaKeep"))
     }
 
     @Test fun `the http status shown is the real one`() {

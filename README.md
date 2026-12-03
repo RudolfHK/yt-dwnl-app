@@ -1,6 +1,6 @@
-# ReelTune
+# Media Keep
 
-*(Formerly "Audio Saver" — renamed in December 2026 once it saved videos as well as songs.)*
+*(Formerly "ReelTune", originally "Audio Saver" — renamed in December 2026, once it saved videos as well as songs.)*
 
 A small, single-purpose Android app: **paste or share a YouTube link → the song (and/or the video) appears on your phone.**
 Paste a **mix, album or playlist** link instead and it lists the songs so you can tick which ones to download.
@@ -17,19 +17,22 @@ No library, no accounts, no in-app playback, no browsing.
 - Kotlin + Jetpack Compose, minSdk 29 (Android 10), compile/target SDK 37 (Android 17)
 - Extraction: [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), behind a swappable interface
 - Output: MP3 by default (encoded on the phone, plays on every player and car stereo), with embedded
-  title/artist/year tags and the thumbnail as cover art, saved to `Music/ReelTune` through MediaStore — **no storage
+  title/artist/year tags and the thumbnail as cover art, saved to `Music/MediaKeep` through MediaStore — **no storage
   permission**. Optionally M4A (YouTube's own AAC, not re-encoded, written as a standard M4A) or Opus (`.opus`, also
   not re-encoded).
 - License: **GPL-3.0-or-later** (required by NewPipeExtractor, see below)
 
 ## The name
 
-**ReelTune** — *reel* (video) + *tune* (music): the app keeps both. It avoids "YouTube"/"Tube", which are Google
-trademarks. Other candidates were *VidTune*, *ClipKeep*, *TuneReel*, *MediaKeep* and *KeepTrack*; changing the name
-again means the `app_name` string, `MediaStoreAudioSink.FOLDER` and the release file name in `build.yml`.
+**Media Keep** — it keeps your media: the songs and videos behind YouTube links, saved on the phone. Plain and
+descriptive, and without "YouTube"/"Tube", which are Google trademarks. (The shortlist also had *ReelTune* — the
+name for a few days — *VidTune*, *ClipKeep*, *TuneReel* and *KeepTrack*.) People see "Media Keep"; wherever the name
+ends up in a path or file name it's written without the space: `Music/MediaKeep`, `Movies/MediaKeep`,
+`MediaKeep-1.2.apk`. Renaming again means the `app_name` string, `MediaStoreAudioSink.FOLDER` and the release file
+name in `build.yml`.
 
-- New files go to `Music/ReelTune` and `Movies/ReelTune`; files saved before the rename stay in `…/AudioSaver`
-  (the history still finds and plays them).
+- New files go to `Music/MediaKeep` and `Movies/MediaKeep`. Files saved under the earlier names stay where they are
+  (`…/AudioSaver`, `…/ReelTune`); the history still finds and plays them.
 - The internal package and application id (`io.github.rudolfhk.audiosaver`) are unchanged on purpose: a new id
   would make Android treat it as a different app — no update over the old one, history and settings gone.
 
@@ -164,7 +167,7 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
   services have a daily time budget; `onTimeout` is handled and reported as a specific error. (Android 14+'s
   "user-initiated data transfer jobs" would be the long-term alternative if `dataSync` is ever restricted further;
   WorkManager was not needed for a single, user-started, non-deferrable job.)
-- **Scoped storage:** `MediaStore.Audio.Media` insert with `RELATIVE_PATH = Music/ReelTune` and `IS_PENDING`, so no
+- **Scoped storage:** `MediaStore.Audio.Media` insert with `RELATIVE_PATH = Music/MediaKeep` and `IS_PENDING`, so no
   `READ/WRITE_EXTERNAL_STORAGE` permission at all (minSdk 29 is what makes this true on every supported device).
   Permissions requested: `INTERNET`, `FOREGROUND_SERVICE(_DATA_SYNC)`, and optional `POST_NOTIFICATIONS`.
 
@@ -187,7 +190,7 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
 |---|---|---|
 | `watch?v=X&list=RD…` ("copy link" while a mix plays), `youtu.be/X?list=RD…`, `playlist?list=RDX` | **Mix** | Songs listed (first page ≈25, *Load more* for more, de-duplicated, max 200). Choice of *Whole mix* or *Just this song*. |
 | `music.youtube.com/watch?…&list=RDAMVM…` / `RDCLAK…` | **YouTube Music mix** | Same as a mix. |
-| `playlist?list=OLAK5uy_…` | **Album** | Songs listed; saved to `Music/ReelTune/<Album>/` as `03 - Title.m4a` with album, album-artist and track-number (`3/10`, position in the whole album) tags. YouTube's "Album - " title prefix is removed. |
+| `playlist?list=OLAK5uy_…` | **Album** | Songs listed; saved to `Music/MediaKeep/<Album>/` as `03 - Title.m4a` with album, album-artist and track-number (`3/10`, position in the whole album) tags. YouTube's "Album - " title prefix is removed. |
 | `playlist?list=PL…` (and other public lists) | **Playlist** | Songs listed; saved like single songs (a playlist is not an album, so no album tags). |
 | `list=LL` / `WL` | rejected | "Liked"/"Watch later" are private and need sign-in; a video link that merely carries such a list still works as a single video. |
 
@@ -210,7 +213,7 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
 Two equal checkboxes, both remembered: **Audio** (MP3 by default) and **Video (MP4)**. Any combination works; with neither the
 download button is disabled and says why. The button follows the choice (*Download audio* / *Download video* /
 *Download audio + video*); the quality chips — *Best (up to 1080p)*, *720p*, *480p*, *360p* — appear when Video is on.
-The audio goes to `Music/ReelTune/`, the MP4 to `Movies/ReelTune/Artist - Title.mp4` (MediaStore Video
+The audio goes to `Music/MediaKeep/`, the MP4 to `Movies/MediaKeep/Artist - Title.mp4` (MediaStore Video
 collection, so galleries list it; still no storage permission). Mixes, albums and playlists offer the same choice.
 
 **Progress.** While downloading, the card and the notification show the percentage, the size, the **current speed**
@@ -349,12 +352,12 @@ and in the history.
 | `Mp4TaggerTest` (10, needs ffmpeg on PATH) | cover (`covr`) and ReplayGain freeform atoms; YouTube-style DASH fMP4, fragmented+`mfra`, faststart (`stco`), moov-at-end; album / album-artist / track `3/10` tags; no album fields for mixes; re-tagging replaces tags; junk and truncated input rejected. Verified with ffprobe + bit-identical decoded-audio MD5 |
 | `CollectionListingTest` (8) | only new songs (saved ones unticked, also after *Load more*, still tickable), default selection, unavailable rows, toggle / all / none, load-more de-dup keeping the user's choices, looping mix ends, 200-song cap, album vs mix batch contexts |
 | `DashMp4MuxerTest` (10, needs ffmpeg) | audio cut at frame boundaries (decoded duration, clean decode); YouTube-style DASH (relative offsets, `dash` brand, sidx) and absolute-offset fragments with other fps/timescales/sample rates; audio longer than video; DASH zero-length edit lists; verified with ffprobe/ffmpeg: h264+aac, duration, no decode errors, **decoded video and audio bit-identical to the inputs** (B-frame order included); structural checks: regular `ftyp/moov/mdat` layout, keyframe table for video, chunks interleaved, durations in `mvhd`/`tkhd` (ffmpeg would hide these); merged file taggable; swapped, non-fragmented, junk and truncated inputs rejected. Every check was confirmed to fail when the code it guards is broken. |
-| `VideoOnDeviceTest` (5, **Android emulator, API 29 + 35, in CI**) | merges YouTube-style fixtures *on the device* and reads the result like a phone: `MediaMetadataRetriever` (duration, video + audio, 320×240, title/artist), `MediaExtractor` (both tracks demux to the end, seeking lands near the target), `MediaPlayer.prepare`; saves through the real MediaStore sink into `Movies/ReelTune` and reads it back from there; checks Android reads the audio file's title/artist/album/track tags |
+| `VideoOnDeviceTest` (5, **Android emulator, API 29 + 35, in CI**) | merges YouTube-style fixtures *on the device* and reads the result like a phone: `MediaMetadataRetriever` (duration, video + audio, 320×240, title/artist), `MediaExtractor` (both tracks demux to the end, seeking lands near the target), `MediaPlayer.prepare`; saves through the real MediaStore sink into `Movies/MediaKeep` and reads it back from there; checks Android reads the audio file's title/artist/album/track tags |
 | `VideoQualityTest` (5) | tallest H.264 within the ceiling (never VP9/AV1), 60 fps preferred, smallest if all are taller, no H.264 → none |
 | `VideoPipelineTest` (9, needs ffmpeg) | audio + merged, tagged, playable MP4; one progress bar over both, phase order; video HTTP failure keeps the audio; video only saves just the MP4; a failing video-only download is a real failure; no H.264 / not enough space / Opus-only audio reported without downloading the video; cancel mid-video leaves no temp or partial files |
 | `HistoryTest` (17) | what was saved before (newest first, failures left out, "MP3 + Video 720p") for the duplicate question and list labels; batch songs with video record both files (retry asks only for what failed); saved-audio lookup for "only new songs"; one entry per finished download however many progress updates; title/artist kept; partial (audio ✓ video ✗), video-only, failures before a title was known; cancelled not recorded; batch songs recorded once each, cancelled ones skipped, retry runs recorded again; survives restart (newest first); corrupt/half-written lines skipped; 1000-entry cap with compaction; clear; "already saved" ignores failures; unknown future reasons read back; retry asks only for what failed |
 | `BatchDownloaderTest` (7) | audio + video per song (a failed video keeps the song, video-only fails like any download); settings reach every song but manual cut and tag dialog don't; order, carries on after a failure, stops on rate-limiting without further requests, cancel keeps finished songs and cancels the rest, album track numbers/folder/tags, retry-failed keeps album context |
-| `TitleParserTest` (7) | "Artist - Song (Official Video) [HD]", meaningful brackets kept, quoted titles, "- Topic" channels, no separator → channel is the artist, never strips everything, noise words inside names left alone |
+| `TitleParserTest` (8) | "Artist - Song (Official Video) [HD]", multi-word artists ("Media Keep - Device Test"), meaningful brackets kept, quoted titles, "- Topic" channels, no separator → channel is the artist, never strips everything, noise words inside names left alone |
 | `AudioAnalyzerTest` (6, needs ffmpeg) | integrated loudness within 0.3 LU of ffmpeg `ebur128` (quiet tone, loud noise, mono, 44.1 kHz); ReplayGain relative to −18 LUFS and R128 to −23 in Q7.8; peak; leading/trailing silence found with a margin; nothing to trim and silent files; time ranges |
 | `WebmOpusRemuxerTest` (6, needs ffmpeg) | WebM → Ogg Opus decodes to exactly the same samples (so Ogg CRC, pre-skip and end padding are right — breaking any of them fails it), tags/R128 gain/cover readable, a cover spanning several Ogg pages, cuts at packet boundaries, packet durations from the TOC byte, non-WebM rejected |
 | `Mp3ExporterTest` (3, needs ffmpeg) | 192 kbps with the same loudness and duration as the source, ID3 tags/ReplayGain/cover readable, mono and exact cuts |
@@ -379,18 +382,18 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
 
 1. **Valid link.** Paste the link (or tap *Paste*). Expect instantly "Valid link · video ID aqz-KE-bpKQ" and the button
    enabled. Tap *Download audio*: card shows *Resolving stream…* (indeterminate) → *Downloading* with a percentage and
-   "x MB of y MB" → *Tagging and saving…* → *✓ Saved* with the file name, `Music/ReelTune` and size. The notification
-   mirrors the progress, then shows "Saved to Music/ReelTune". *Play* opens a music player, *Share* opens the share
+   "x MB of y MB" → *Tagging and saving…* → *✓ Saved* with the file name, `Music/MediaKeep` and size. The notification
+   mirrors the progress, then shows "Saved to Music/MediaKeep". *Play* opens a music player, *Share* opens the share
    sheet, *Open folder* opens the Files app on that folder (or explains where the file is if no app can). In a music
    app, the track shows the right title, artist ("Blender") and year rather than "Unknown artist".
 2. **Invalid / garbage input.** Try `hello`, `https://vimeo.com/123`, `https://youtu.be/abc`,
    `https://www.youtube.com/playlist?list=PL…`, a channel URL. Each shows a specific inline reason, the field is marked
    as an error and the button stays disabled. Works identically in airplane mode (no network involved).
-3. **Share intent.** In the YouTube app: *Share → ReelTune*. The app opens with the link pre-filled and validated
+3. **Share intent.** In the YouTube app: *Share → Media Keep*. The app opens with the link pre-filled and validated
    (also try sharing from a browser, where the text may include the page title). Repeat with the app already open in
    the background — the new link must replace the old one.
 4. **Cancelled download.** Start a long video, tap *Cancel* at ~30 %: the card shows "Download cancelled." with *Retry*,
-   the notification disappears, and **no** file (and no half-written entry) appears in `Music/ReelTune`. Repeat using
+   the notification disappears, and **no** file (and no half-written entry) appears in `Music/MediaKeep`. Repeat using
    the notification's *Cancel* action, and once while still *Resolving*.
 5. **Failure case.** `https://youtu.be/aaaaaaaaaaa` (valid format, no such video): fails with "Video unavailable" and
    the extractor's own message, plus *Retry*. Then turn on airplane mode and download a valid link: "Network error"
@@ -402,7 +405,7 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
    phase; each row turns ✓ / ✗ with a reason. The notification shows the same with *Cancel all*. Switch to *Just this
    song* and it behaves like a normal single-song link.
 7. **Album.** Paste a YouTube Music album link (`music.youtube.com/playlist?list=OLAK5uy_…`). Download 2 of its songs:
-   they land in `Music/ReelTune/<Album>/` as `01 - …`, `05 - …`, and a music app groups them under the album with the
+   they land in `Music/MediaKeep/<Album>/` as `01 - …`, `05 - …`, and a music app groups them under the album with the
    right track numbers.
 8. **Batch cancel and retry.** Start a 10-song batch, tap *Cancel all* during song 3: songs 1–2 stay saved, the rest
    show "cancelled", no partial file remains. Put the phone in airplane mode during a batch: affected songs fail with
@@ -411,11 +414,11 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
 10. **Video.** Tick *Video (MP4)* (keep *Audio*), pick *720p*, paste `https://youtu.be/aqz-KE-bpKQ`, tap *Download audio +
     video*: one bar runs across both downloads ("Audio + video · …" in the notification), then *Merging video and
     audio…*. The result shows the audio *and* "Video saved (720p)" with its own Play/Share/Open folder; the MP4 is in
-    `Movies/ReelTune`, plays with sound in the gallery, shows the right length, and seeking works. Kill the network
+    `Movies/MediaKeep`, plays with sound in the gallery, shows the right length, and seeking works. Kill the network
     during the video part: the audio is still saved, the card says why the video failed, *Retry video* fixes it
     without a second audio file. Mix/album links don't show the checkboxes; *Just this song* on a mix link does.
 11. **Video only / neither.** Untick *Audio*: the button says *Download video*; only an MP4 appears (nothing new in
-    `Music/ReelTune`). With airplane mode on it fails like any download (red card, *Retry*); *Retry* again saves only
+    `Music/MediaKeep`). With airplane mode on it fails like any download (red card, *Retry*); *Retry* again saves only
     the video. Untick both: the button is disabled and "Pick audio, video or both." appears.
 12. **History.** After the steps above, open ☰ → *History*: saved songs show where they went (and the video quality),
     the failed ones their reason; *Failed* filters them; *Retry* on a partly saved entry downloads just the video;
@@ -423,7 +426,7 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     it again still works. Force-stop the app and reopen: the history is still there. *Clear* empties it, the files
     stay.
 13. **Advanced settings.** Open ☰ → *Advanced settings*; every switch shows what it does and survives an app restart; *Reset*
-    restores the defaults. Set **Opus**: the result is `Artist - Title.opus` in `Music/ReelTune`, plays in the
+    restores the defaults. Set **Opus**: the result is `Artist - Title.opus` in `Music/MediaKeep`, plays in the
     phone's music app with title/artist and the cover. Set **MP3**: the card shows *Encoding MP3…*, the result plays
     in a basic player and in a car via USB. Back to M4A: the music app shows the **cover** (thumbnail, square, no black
     bars). Paste a music video titled like "Artist - Song (Official Video)": file and tags are *Artist* / *Song*.
@@ -451,8 +454,8 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     with the right length. During any download the card and the notification show e.g. "1.8 MB/s · 12 s left". Paste a
     mix link: the Audio/Video checkboxes are there; tick Video and download 2 songs: each gives an MP3 and an MP4.
     Launch the app on Android 12+: the splash shows the waveform icon on a purple circle, never the old note icon.
-22. **Rename, menu, duplicates, errors, parallel.** The launcher and share sheet say *ReelTune*; new files land in
-    `Music/ReelTune` / `Movies/ReelTune`. The header has only logo, name and ☰; ☰ slides the menu in from the right
+22. **Rename, menu, duplicates, errors, parallel.** The launcher and share sheet say *Media Keep*; new files land in
+    `Music/MediaKeep` / `Movies/MediaKeep`. The header has only logo, name and ☰; ☰ slides the menu in from the right
     with History (count), Advanced settings ("2 changed"), Help, About; back closes it. Download a song twice: the
     second time a dialog lists the first download (type, file, folder, date) — *Cancel* stops, *Download again*
     saves a second copy. Open a mix with a song you have: "Already downloaded · MP3 · <date>" under it. Airplane

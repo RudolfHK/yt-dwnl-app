@@ -57,7 +57,7 @@ class AudioProcessingOnDeviceTest {
     private fun cover(): CoverArt = BitmapCoverCropper().cropSquare(testAssets.open("letterboxed_thumb.jpg").readBytes(), 720)!!
 
     private fun metadata(cover: CoverArt? = null) =
-        TrackMetadata("Device Noise", "ReelTune Tests", 2026, "https://www.youtube.com/watch?v=aqz-KE-bpKQ", cover = cover)
+        TrackMetadata("Device Noise", "Media Keep Tests", 2026, "https://www.youtube.com/watch?v=aqz-KE-bpKQ", cover = cover)
 
     private class Counting : PcmSink {
         var rate = 0
@@ -162,11 +162,11 @@ class AudioProcessingOnDeviceTest {
         try {
             r.setDataSource(opus.path)
             assertEquals("Device Noise", r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE))
-            assertEquals("ReelTune Tests", r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST))
+            assertEquals("Media Keep Tests", r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST))
         } finally {
             r.release()
         }
-        assertSavedName(opus, "ReelTune Tests - Device Noise.opus", "audio/ogg")
+        assertSavedName(opus, "Media Keep Tests - Device Noise.opus", "audio/ogg")
     }
 
     @Test fun mp3ExportWithCoverIsPlayableAndSavedAsMp3() {
@@ -175,7 +175,7 @@ class AudioProcessingOnDeviceTest {
         assertEquals("audio/mpeg", mimeOf(mp3))
         assertNotNull("ID3 cover visible to Android", embeddedPicture(mp3))
         assertTrue(abs(playableSeconds(mp3) - 4.0) < 0.15)
-        assertSavedName(mp3, "ReelTune Tests - Device Noise.mp3", "audio/mpeg")
+        assertSavedName(mp3, "Media Keep Tests - Device Noise.mp3", "audio/mpeg")
     }
 
     /** MediaStore must keep our extension (it may append one it thinks matches the MIME type). */

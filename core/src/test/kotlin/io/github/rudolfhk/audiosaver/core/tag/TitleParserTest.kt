@@ -53,4 +53,10 @@ class TitleParserTest {
         check("The Video Game Band - Clean Bandit Cover", null, "The Video Game Band", "Clean Bandit Cover")
         check("Artist - Song Official", null, "Artist", "Song")
     }
+
+    @Test fun `multi-word artist names split cleanly`() {
+        // The device test's fixture: the file must come out as "Media Keep - Device Test.mp3".
+        assertEquals(ParsedTitle("Media Keep", "Device Test"), TitleParser.parse("Media Keep - Device Test (Official Video)", "Media Keep"))
+        assertEquals("Media Keep - Device Test.mp3", io.github.rudolfhk.audiosaver.core.pipeline.FileNames.forTrack("Media Keep", "Device Test", "mp3"))
+    }
 }

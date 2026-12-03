@@ -31,8 +31,8 @@ class HistoryTest {
     private val id = VideoId.of("aqz-KE-bpKQ")
     private var now = 1_000L
     private val recorder = HistoryRecorder { now++ }
-    private val audioFile = SavedAudio("Blender - Big Buck Bunny.m4a", "Music/ReelTune", "content://media/1", "audio/mp4", 3_000_000)
-    private val videoFile = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/ReelTune", "content://media/2", "video/mp4", 30_000_000)
+    private val audioFile = SavedAudio("Blender - Big Buck Bunny.m4a", "Music/MediaKeep", "content://media/1", "audio/mp4", 3_000_000)
+    private val videoFile = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/MediaKeep", "content://media/2", "video/mp4", 30_000_000)
 
     private fun progress(options: DownloadOptions) = listOf(
         DownloadState.Resolving(id),
@@ -102,7 +102,7 @@ class HistoryTest {
     )
 
     @Test fun `batch songs with video record both files, and retry asks only for what failed`() {
-        val video = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/ReelTune", "content://media/2", "video/mp4", 9_000_000)
+        val video = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/MediaKeep", "content://media/2", "video/mp4", 9_000_000)
         val both = DownloadOptions(video = VideoQuality.P720)
         val entries = recorder.onBatchState(
             7,
@@ -204,9 +204,9 @@ class HistoryTest {
     }
 
     @Test fun `what was saved, for the already-downloaded question`() = runBlocking {
-        val mp3 = SavedAudio("A - Song.mp3", "Music/ReelTune", "content://media/3", "audio/mpeg", 4_000_000)
-        val opus = SavedAudio("A - Song.opus", "Music/ReelTune", "content://media/4", "audio/ogg", 4_000_000)
-        val video = SavedAudio("A - Song.mp4", "Movies/ReelTune", "content://media/5", "video/mp4", 9_000_000)
+        val mp3 = SavedAudio("A - Song.mp3", "Music/MediaKeep", "content://media/3", "audio/mpeg", 4_000_000)
+        val opus = SavedAudio("A - Song.opus", "Music/MediaKeep", "content://media/4", "audio/ogg", 4_000_000)
+        val video = SavedAudio("A - Song.mp4", "Movies/MediaKeep", "content://media/5", "video/mp4", 9_000_000)
         val id = "dQw4w9WgXcQ"
         val log = HistoryLog(File(tmp.root, "h.jsonl")).apply {
             load()

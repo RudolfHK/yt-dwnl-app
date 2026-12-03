@@ -106,7 +106,7 @@ object WebmOpusRemuxer {
             add("R128_TRACK_GAIN", metadata.replayGain?.r128TrackGain?.toString())
             metadata.cover?.let { cover -> add("METADATA_BLOCK_PICTURE", Base64.getEncoder().encodeToString(flacPicture(cover.jpeg, cover.width, cover.height))) }
         }
-        val vendor = "ReelTune".toByteArray(Charsets.UTF_8)
+        val vendor = "Media Keep".toByteArray(Charsets.UTF_8)
         val encoded = comments.map { it.toByteArray(Charsets.UTF_8) }
         val buffer = ByteBuffer.allocate(8 + 4 + vendor.size + 4 + encoded.sumOf { 4 + it.size }).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put("OpusTags".toByteArray(Charsets.ISO_8859_1)).putInt(vendor.size).put(vendor).putInt(encoded.size)

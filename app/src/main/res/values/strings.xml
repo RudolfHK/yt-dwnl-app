@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ReelTune</string>
+    <string name="app_name">Media Keep</string>
     <string name="share_target_label">Save audio or video</string>
 
     <string name="link_label">YouTube link</string>
@@ -27,12 +27,12 @@
     <string name="no_file_manager">No file manager could open the folder. The file is in %1$s.</string>
 
     <string name="format_audio">Audio (%1$s)</string>
-    <string name="format_audio_hint">YouTube\'s own AAC audio as a standard M4A, tagged, saved to Music/ReelTune. No re-encoding, no quality loss.</string>
-    <string name="format_audio_hint_opus">YouTube\'s Opus audio (about 160 kbps), tagged, saved to Music/ReelTune. No re-encoding; needs a newer player.</string>
-    <string name="format_audio_hint_mp3">MP3 (192 kbps), tagged with cover, saved to Music/ReelTune. Plays on every player and car stereo; encoded on the phone after the download.</string>
+    <string name="format_audio_hint">YouTube\'s own AAC audio as a standard M4A, tagged, saved to Music/MediaKeep. No re-encoding, no quality loss.</string>
+    <string name="format_audio_hint_opus">YouTube\'s Opus audio (about 160 kbps), tagged, saved to Music/MediaKeep. No re-encoding; needs a newer player.</string>
+    <string name="format_audio_hint_mp3">MP3 (192 kbps), tagged with cover, saved to Music/MediaKeep. Plays on every player and car stereo; encoded on the phone after the download.</string>
     <string name="format_change_hint">Change the audio format in Advanced settings.</string>
     <string name="format_video">Video (MP4)</string>
-    <string name="format_video_hint">Picture and sound merged on the phone, saved to Movies/ReelTune. Videos can be large.</string>
+    <string name="format_video_hint">Picture and sound merged on the phone, saved to Movies/MediaKeep. Videos can be large.</string>
     <string name="format_none">Pick audio, video or both.</string>
     <string name="format_audio_short">Audio</string>
     <string name="format_video_short">Video</string>
@@ -113,7 +113,7 @@
         <item>Picks the best original-language audio stream: AAC (about 128 kbps) for M4A and MP3, or YouTube\'s Opus stream (about 160 kbps) if you chose Opus in Advanced settings.</item>
         <item>Downloads that stream straight from YouTube\'s servers in resumable chunks, in a background service so it keeps going when you leave the app.</item>
         <item>Writes title, artist, year, the source link and the cover art into the file as tags. M4A and Opus are never re-encoded, so they stay exactly as YouTube serves them; MP3 is encoded on the phone. Optional extras (cut, silence trimming, loudness tags, editing the tags first) are in Advanced settings (menu button ☰).</item>
-        <item>Saves it to Music/ReelTune (album songs to Music/ReelTune/Album name, with album and track number tags) through Android\'s MediaStore, so no storage permission is needed, then checks that the saved file is complete.</item>
+        <item>Saves it to Music/MediaKeep (album songs to Music/MediaKeep/Album name, with album and track number tags) through Android\'s MediaStore, so no storage permission is needed, then checks that the saved file is complete.</item>
         <item>You choose what to save: Audio (MP3 by default), Video (MP4) or both - for a single video and for every song of a mix, album or playlist. For a video it also downloads YouTube\'s H.264 picture stream (up to the quality you pick, at most 1080p) and merges it with the audio into an MP4 on the phone, without re-encoding. With both selected the audio is saved first, so a failed video never costs you the song. While downloading you see the speed and the time left.</item>
         <item>Every finished download - saved, partly saved or failed, with the reason - goes into the History (menu button ☰ at the top), stored only on the phone. Failures are explained in plain words, with the original message under Technical details.</item>
     </string-array>

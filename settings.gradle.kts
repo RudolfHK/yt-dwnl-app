@@ -32,7 +32,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ReelTune"
+rootProject.name = "MediaKeep"
 
 include(":core")           // pure Kotlin/JVM: link parsing, download pipeline, MP4 tagging
 include(":engine-newpipe") // the only module that knows about NewPipeExtractor

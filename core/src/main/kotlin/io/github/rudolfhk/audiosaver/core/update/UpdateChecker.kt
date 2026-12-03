@@ -88,7 +88,7 @@ class UpdateChecker(
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/repos/$repo/releases/latest")
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "ReelTune-update-check")
+            .header("User-Agent", "MediaKeep-update-check")
             .build()
         client.newCall(request).execute().use { response ->
             if (response.code == 404) return null

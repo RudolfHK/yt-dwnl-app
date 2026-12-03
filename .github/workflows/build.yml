@@ -158,9 +158,9 @@ jobs:
         run: |
           export AUDIOSAVER_VERSION_NAME="${AUDIOSAVER_VERSION_NAME#v}"
           ./gradlew :app:assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk "ReelTune-${AUDIOSAVER_VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "MediaKeep-${AUDIOSAVER_VERSION_NAME}.apk"
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: ReelTune-*.apk
+          files: MediaKeep-*.apk
           generate_release_notes: true

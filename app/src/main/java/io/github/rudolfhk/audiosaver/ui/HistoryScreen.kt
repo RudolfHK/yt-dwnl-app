@@ -186,7 +186,7 @@ internal fun formatDate(timeMillis: Long): String {
 @Composable
 private fun PreviewHistory() {
     val now = System.currentTimeMillis()
-    val saved = io.github.rudolfhk.audiosaver.core.history.SavedFile("Blender - Big Buck Bunny.m4a", "Music/ReelTune", "content://x", "audio/mp4", 3_400_000)
+    val saved = io.github.rudolfhk.audiosaver.core.history.SavedFile("Blender - Big Buck Bunny.m4a", "Music/MediaKeep", "content://x", "audio/mp4", 3_400_000)
     val entries = listOf(
         HistoryEntry(now - 60_000, "aqz-KE-bpKQ", "Big Buck Bunny", "Blender", audio = FileOutcome(saved = saved)),
         HistoryEntry(
