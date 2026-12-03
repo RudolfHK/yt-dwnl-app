@@ -87,11 +87,11 @@ class PipelineOnDeviceTest {
     private val engine = object : ExtractionEngine {
         override val description = "device fixtures"
         override suspend fun resolve(videoId: VideoId) = ResolvedAudio(
-            videoId, "Audio Saver - Device Test (Official Video)", "Audio Saver", 2026, 6,
+            videoId, "ReelTune - Device Test (Official Video)", "ReelTune", 2026, 6,
             AudioStreamSource(url("padded_audio.m4a"), AudioContainer.M4A, "mp4a.40.2", 96_000, asset("padded_audio.m4a").size.toLong()),
             videoStreams = listOf(VideoStreamSource(url("dash_video.mp4"), 320, 240, 25, "avc1.4d401e", 200_000, asset("dash_video.mp4").size.toLong())),
             opusStream = AudioStreamSource(url("padded_audio.webm"), AudioContainer.WEBM_OPUS, "opus", 96_000, asset("padded_audio.webm").size.toLong()),
-            channel = "Audio Saver",
+            channel = "ReelTune",
             thumbnails = listOf(Thumbnail(url("letterboxed_thumb.jpg"), 480, 360)),
         )
 
@@ -168,19 +168,19 @@ class PipelineOnDeviceTest {
     @Test fun mp3DefaultIsPlayableWithTagsAndCover() {
         val done = download(DownloadOptions(processing = Processing(audioFormat = AudioFormat.MP3)))
         val saved = done.saved!!
-        assertEquals("Audio Saver - Device Test.mp3", saved.displayName)
+        assertEquals("ReelTune - Device Test.mp3", saved.displayName)
         assertEquals("audio/mpeg", saved.mimeType)
         val read = read(saved)
         assertTrue("duration ${read.durationMs}", abs(read.durationMs - 6_000) < 250)
         assertEquals("Device Test", read.title)
-        assertEquals("Audio Saver", read.artist)
+        assertEquals("ReelTune", read.artist)
         assertTrue("cover", read.hasCover)
     }
 
     @Test fun m4aIsARegularPlayableFile() {
         val done = download(DownloadOptions(processing = Processing(audioFormat = AudioFormat.M4A)))
         val saved = done.saved!!
-        assertEquals("Audio Saver - Device Test.m4a", saved.displayName)
+        assertEquals("ReelTune - Device Test.m4a", saved.displayName)
         assertNull(done.taggingWarning)
         val boxes = boxes(saved)
         assertFalse("still YouTube's fragmented layout: $boxes", "moof" in boxes)
@@ -193,7 +193,7 @@ class PipelineOnDeviceTest {
 
     @Test fun opusIsPlayable() {
         val done = download(DownloadOptions(processing = Processing(audioFormat = AudioFormat.OPUS)))
-        assertEquals("Audio Saver - Device Test.opus", done.saved!!.displayName)
+        assertEquals("ReelTune - Device Test.opus", done.saved!!.displayName)
         val read = read(done.saved!!)
         assertTrue("duration ${read.durationMs}", abs(read.durationMs - 6_000) < 150)
         assertEquals("Device Test", read.title)

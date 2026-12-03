@@ -2,6 +2,11 @@ package io.github.rudolfhk.audiosaver.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +35,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.rudolfhk.audiosaver.R
+import io.github.rudolfhk.audiosaver.core.history.savedSummary
+import io.github.rudolfhk.audiosaver.core.history.savedFiles
+import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
 import io.github.rudolfhk.audiosaver.core.audio.TimeCodes
 import io.github.rudolfhk.audiosaver.core.pipeline.ProcessingStep
 import io.github.rudolfhk.audiosaver.core.pipeline.TagProposal
@@ -161,6 +169,56 @@ internal fun UpdateCard(status: UpdateStatus, summary: String, onOpen: (String) 
                     OutlinedButton(onClick = { onOpen(url) }) { Text(stringResource(R.string.update_open)) }
                 }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.update_dismiss)) }
+            }
+        }
+    }
+}
+
+/**
+ * "Already downloaded": before a single download, when the history has this video. Lists what was
+ * saved (type, when, file, folder); the user downloads again or cancels.
+ */
+@Composable
+internal fun DuplicateDialog(prompt: DuplicatePrompt, onDownloadAgain: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        icon = { Icon(painterResource(R.drawable.ic_history), contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+        title = { Text(stringResource(R.string.duplicate_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(pluralStringResource(R.plurals.duplicate_intro, prompt.previous.size, prompt.previous.size))
+                prompt.previous.take(SHOWN_PREVIOUS).forEach { PreviousDownload(it) }
+                val more = prompt.previous.size - SHOWN_PREVIOUS
+                if (more > 0) {
+                    Text(pluralStringResource(R.plurals.duplicate_more, more, more), style = MaterialTheme.typography.bodySmall)
+                }
+                Text(stringResource(R.string.duplicate_question), style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDownloadAgain) { Text(stringResource(R.string.duplicate_download_again)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+private const val SHOWN_PREVIOUS = 3
+
+@Composable
+private fun PreviousDownload(entry: HistoryEntry) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                listOfNotNull(entry.savedSummary, formatDate(entry.timeMillis)).joinToString(" · "),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            entry.savedFiles.forEach { file ->
+                Text(
+                    "${file.name} - ${file.location}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

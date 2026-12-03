@@ -23,6 +23,18 @@ data class Settings(
     val parallelChunks: Boolean = false,
     val updateCheck: Boolean = true,
 ) {
+    /** How many settings differ from the defaults (badge in the side menu). */
+    val changedCount: Int
+        get() {
+            val d = Settings()
+            return listOf(
+                audioFormat != d.audioFormat, coverArt != d.coverArt, smartTitles != d.smartTitles,
+                replayGain != d.replayGain, trimSilence != d.trimSilence, manualTrim != d.manualTrim,
+                reviewTags != d.reviewTags, onlyNewSongs != d.onlyNewSongs, parallelChunks != d.parallelChunks,
+                updateCheck != d.updateCheck,
+            ).count { it }
+        }
+
     /** What the pipeline does for a single link; [trim] comes from the start/end fields. */
     fun processing(trim: TimeRange = TimeRange.ALL) = Processing(
         audioFormat = audioFormat,

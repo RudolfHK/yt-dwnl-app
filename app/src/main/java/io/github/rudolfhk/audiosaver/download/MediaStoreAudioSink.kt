@@ -18,8 +18,8 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Saves into the shared Music collection (Music/AudioSaver, or Music/AudioSaver/<Album>) - or, for the
- * optional MP4, the Video collection (Movies/AudioSaver) - via MediaStore - no storage permission
+ * Saves into the shared Music collection (Music/ReelTune, or Music/ReelTune/<Album>) - or, for the
+ * optional MP4, the Video collection (Movies/ReelTune) - via MediaStore - no storage permission
  * needed on API 29+. The entry is created with IS_PENDING=1 so other apps never see a half-written
  * file, and on any failure or cancel the entry is deleted again.
  */
@@ -99,7 +99,8 @@ class MediaStoreAudioSink(context: Context) : AudioSink {
     }
 
     companion object {
-        const val FOLDER = "AudioSaver"
+        /** The app's folder in Music/ and Movies/ - named after the app (files saved before the rename stay in "AudioSaver"). */
+        const val FOLDER = "ReelTune"
         val RELATIVE_PATH: String = "${Environment.DIRECTORY_MUSIC}/$FOLDER"
         val VIDEO_RELATIVE_PATH: String = "${Environment.DIRECTORY_MOVIES}/$FOLDER"
     }

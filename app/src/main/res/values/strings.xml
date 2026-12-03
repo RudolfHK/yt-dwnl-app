@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Audio Saver</string>
-    <string name="share_target_label">Save audio</string>
+    <string name="app_name">ReelTune</string>
+    <string name="share_target_label">Save audio or video</string>
 
     <string name="link_label">YouTube link</string>
     <string name="link_placeholder">https://youtu.be/…</string>
@@ -27,19 +27,18 @@
     <string name="no_file_manager">No file manager could open the folder. The file is in %1$s.</string>
 
     <string name="format_audio">Audio (%1$s)</string>
-    <string name="format_audio_hint">YouTube\'s own AAC audio as a standard M4A, tagged, saved to Music/AudioSaver. No re-encoding, no quality loss.</string>
-    <string name="format_audio_hint_opus">YouTube\'s Opus audio (about 160 kbps), tagged, saved to Music/AudioSaver. No re-encoding; needs a newer player.</string>
-    <string name="format_audio_hint_mp3">MP3 (192 kbps), tagged with cover, saved to Music/AudioSaver. Plays on every player and car stereo; encoded on the phone after the download.</string>
+    <string name="format_audio_hint">YouTube\'s own AAC audio as a standard M4A, tagged, saved to Music/ReelTune. No re-encoding, no quality loss.</string>
+    <string name="format_audio_hint_opus">YouTube\'s Opus audio (about 160 kbps), tagged, saved to Music/ReelTune. No re-encoding; needs a newer player.</string>
+    <string name="format_audio_hint_mp3">MP3 (192 kbps), tagged with cover, saved to Music/ReelTune. Plays on every player and car stereo; encoded on the phone after the download.</string>
     <string name="format_change_hint">Change the audio format in Advanced settings.</string>
     <string name="format_video">Video (MP4)</string>
-    <string name="format_video_hint">Picture and sound merged on the phone, saved to Movies/AudioSaver. Videos can be large.</string>
+    <string name="format_video_hint">Picture and sound merged on the phone, saved to Movies/ReelTune. Videos can be large.</string>
     <string name="format_none">Pick audio, video or both.</string>
     <string name="format_audio_short">Audio</string>
     <string name="format_video_short">Video</string>
     <string name="download_video">Download video</string>
     <string name="phase_downloading_video_only">Downloading video</string>
     <string name="already_saved">Already saved %2$s · video ID %1$s (you can save it again)</string>
-    <string name="history_button">Download history</string>
     <string name="history_title">History</string>
     <string name="back">Back</string>
     <string name="history_all">All (%1$d)</string>
@@ -61,8 +60,8 @@
     <string name="with_video_prefix">Audio + video · %1$s</string>
     <string name="video_only_prefix">Video · %1$s</string>
     <string name="video_saved_title">Video saved (%1$dp)</string>
-    <string name="video_failed_title">Audio saved, but the video failed: %1$s</string>
     <string name="retry_video">Retry video</string>
+    <string name="retry_unlikely">Retrying is unlikely to help.</string>
     <string name="notification_video_done">%1$dp video in %2$s</string>
     <string name="notification_video_failed">video failed: %1$s</string>
     <string name="link_hint">A video, mix, album or playlist link - or share one from the YouTube app</string>
@@ -95,12 +94,14 @@
     <string name="notice_title">Personal use only</string>
     <string name="notice_body">Only download content you have the right to: your own uploads, content under a licence that allows it (e.g. Creative Commons), or where personal copies are permitted by your local law. Respect creators and YouTube\'s terms. This app does not bypass paid or DRM-protected content.</string>
 
-    <string name="info_button">About this app</string>
         <string name="info_close">Close</string>
-    <string name="help_button">Help</string>
+    <string name="menu_button">Menu</string>
+    <string name="about_menu">About</string>
+    <string name="drawer_tagline">Songs and videos from YouTube links</string>
+    <string name="drawer_settings_changed">%1$d changed</string>
     <string name="help_title">Help</string>
     <string name="about_version">Version %1$s · built %2$s</string>
-    <string name="about_tagline">Paste or share a YouTube link, get the audio (and optionally the video) in your phone\'s Music folder. No account, no server in between.</string>
+    <string name="about_tagline">Paste or share a YouTube link and keep the song, the video or both - as MP3/M4A/Opus in your Music folder, as MP4 in Movies. No account, no server in between.</string>
     <string name="about_engine">Extraction engine</string>
     <string name="about_own_code">Link parsing, chunked downloading, MP4/Opus/MP3 tagging, MP4 merging and loudness analysis are this app\'s own code (no FFmpeg).</string>
     <string name="about_copyright">© %1$s RudolfHK · free software under GPL-3.0-or-later, as required by NewPipeExtractor.</string>
@@ -111,10 +112,10 @@
         <item>Asks YouTube directly for the video\'s details (title, uploader, year) and its list of audio-only streams, the same way the YouTube website does. No account, no login, no server in between.</item>
         <item>Picks the best original-language audio stream: AAC (about 128 kbps) for M4A and MP3, or YouTube\'s Opus stream (about 160 kbps) if you chose Opus in Advanced settings.</item>
         <item>Downloads that stream straight from YouTube\'s servers in resumable chunks, in a background service so it keeps going when you leave the app.</item>
-        <item>Writes title, artist, year, the source link and the cover art into the file as tags. M4A and Opus are never re-encoded, so they stay exactly as YouTube serves them; MP3 is encoded on the phone. Optional extras (cut, silence trimming, loudness tags, editing the tags first) are in Advanced settings (gear icon).</item>
-        <item>Saves it to Music/AudioSaver (album songs to Music/AudioSaver/Album name, with album and track number tags) through Android\'s MediaStore, so no storage permission is needed, then checks that the saved file is complete.</item>
+        <item>Writes title, artist, year, the source link and the cover art into the file as tags. M4A and Opus are never re-encoded, so they stay exactly as YouTube serves them; MP3 is encoded on the phone. Optional extras (cut, silence trimming, loudness tags, editing the tags first) are in Advanced settings (menu button ☰).</item>
+        <item>Saves it to Music/ReelTune (album songs to Music/ReelTune/Album name, with album and track number tags) through Android\'s MediaStore, so no storage permission is needed, then checks that the saved file is complete.</item>
         <item>You choose what to save: Audio (MP3 by default), Video (MP4) or both - for a single video and for every song of a mix, album or playlist. For a video it also downloads YouTube\'s H.264 picture stream (up to the quality you pick, at most 1080p) and merges it with the audio into an MP4 on the phone, without re-encoding. With both selected the audio is saved first, so a failed video never costs you the song. While downloading you see the speed and the time left.</item>
-        <item>Every finished download - saved, partly saved or failed, with the reason - goes into the History (clock icon), stored only on the phone.</item>
+        <item>Every finished download - saved, partly saved or failed, with the reason - goes into the History (menu button ☰ at the top), stored only on the phone. Failures are explained in plain words, with the original message under Technical details.</item>
     </string-array>
     <string name="info_errors_title">Why some downloads fail</string>
     <string name="info_errors_intro">YouTube has no official download API. The app reads YouTube the way a browser does, and YouTube changes its site often and deliberately makes this harder. When something goes wrong, the error card says exactly what happened:</string>
@@ -163,7 +164,6 @@
     <string name="update_dismiss">Dismiss</string>
 
     <!-- Advanced settings -->
-    <string name="settings_button">Advanced settings</string>
     <string name="settings_title">Advanced settings</string>
     <string name="settings_reset">Reset</string>
     <string name="settings_reset_title">Reset all settings?</string>
@@ -203,12 +203,31 @@
     <string name="settings_section_downloads">Downloads and updates</string>
     <string name="settings_section_downloads_sub">Speed and staying up to date</string>
     <string name="settings_parallel">Parallel chunk downloads</string>
-    <string name="settings_parallel_hint">Fetches big video files over up to 3 connections. Drops back to one if YouTube rate-limits.</string>
+    <string name="settings_parallel_hint">Fetches big video files over up to 3 separate connections. While downloading you see how many are in use and how much faster that is than one; it drops back to one if YouTube rate-limits.</string>
     <string name="settings_updates">Check for updates</string>
     <string name="settings_updates_hint">Once a day, asks GitHub (api.github.com) whether a newer app build or NewPipeExtractor release exists. Nothing about you or your downloads is sent.</string>
 
     <string name="notification_channel">Downloads</string>
     <string name="notification_channel_description">Progress of the current audio download</string>
     <string name="notification_done">Saved to %1$s</string>
+    <string name="duplicate_title">Already downloaded</string>
+    <plurals name="duplicate_intro">
+        <item quantity="one">You saved this video before:</item>
+        <item quantity="other">You saved this video %1$d times before:</item>
+    </plurals>
+    <plurals name="duplicate_more">
+        <item quantity="one">…and 1 earlier download</item>
+        <item quantity="other">…and %1$d earlier downloads</item>
+    </plurals>
+    <string name="duplicate_question">Download it again anyway? Nothing is overwritten - a file with the same name gets a number added.</string>
+    <string name="duplicate_download_again">Download again</string>
+    <string name="already_downloaded">Already downloaded · %1$s · %2$s</string>
     <string name="notification_failed">Download failed</string>
+    <string name="notification_connections">%1$d connections</string>
+    <string name="notification_failed_title">Download failed: %1$s</string>
+    <string name="failure_what_to_do">What to do:</string>
+    <string name="technical_details_show">Technical details</string>
+    <string name="technical_details_hide">Hide technical details</string>
+    <string name="video_failed_header">The audio was saved, but the video failed</string>
+    <string name="not_attempted">Not attempted - the batch stopped: %1$s</string>
 </resources>

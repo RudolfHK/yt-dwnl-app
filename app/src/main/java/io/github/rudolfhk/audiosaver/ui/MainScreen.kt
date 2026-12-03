@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,10 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +65,7 @@ import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
 import io.github.rudolfhk.audiosaver.core.pipeline.VideoResult
+import io.github.rudolfhk.audiosaver.core.download.ParallelFormat
 import io.github.rudolfhk.audiosaver.core.pipeline.AudioFormat
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
@@ -100,6 +96,8 @@ data class MainUiState(
     val updateHint: String? = null,
     /** This build's version name, for the About dialog. */
     val appVersion: String = "",
+    /** Newest saved download per video id: "already downloaded" labels in song lists. */
+    val savedByVideo: Map<String, HistoryEntry> = emptyMap(),
 ) {
     val anyFormat: Boolean get() = saveAudio || saveVideo
     val busy: Boolean get() = download.isActive || batch?.isActive == true
@@ -137,20 +135,13 @@ fun MainScreen(
     state: MainUiState,
     actions: MainActions,
     modifier: Modifier = Modifier,
-    onOpenHistory: () -> Unit = {},
-    onOpenSettings: () -> Unit = {},
-    /** False when the history is already shown next to this screen (tablets). */
-    showHistoryButton: Boolean = true,
+    /** Opens the side menu (History, Advanced settings, Help, About). */
+    onOpenMenu: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val isCollection = state.target is Target.Collection
     val loadedListing = (state.collection as? CollectionUi.Loaded)?.listing
     val canDownloadSingle = state.target is Target.Single && !state.busy && state.anyFormat && state.trimError == null
-    var showInfo by rememberSaveable { mutableStateOf(false) }
-    var showHelp by rememberSaveable { mutableStateOf(false) }
-
-    if (showInfo) AboutDialog(state.appVersion, onOpenGitHub = { actions.onOpenUrl(GITHUB_URL) }, onDismiss = { showInfo = false })
-    if (showHelp) HelpDialog(onDismiss = { showHelp = false })
 
     Scaffold(
         modifier = modifier,
@@ -204,19 +195,9 @@ fun MainScreen(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    if (showHistoryButton) {
-                        IconButton(onClick = onOpenHistory) {
-                            Icon(painterResource(R.drawable.ic_history), contentDescription = stringResource(R.string.history_button))
-                        }
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings_button))
-                    }
-                    IconButton(onClick = { showHelp = true }) {
-                        Icon(painterResource(R.drawable.ic_help), contentDescription = stringResource(R.string.help_button))
-                    }
-                    IconButton(onClick = { showInfo = true }) {
-                        Icon(painterResource(R.drawable.ic_info), contentDescription = stringResource(R.string.info_button))
+                    // Just one button here; everything else lives in the side menu.
+                    IconButton(onClick = onOpenMenu) {
+                        Icon(painterResource(R.drawable.ic_menu), contentDescription = stringResource(R.string.menu_button))
                     }
                 }
             }
@@ -412,6 +393,10 @@ private fun StatusCard(state: DownloadState, actions: MainActions, updateHint: S
                     transferText(context, state.bytesPerSecond, state.secondsLeft)?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
                     }
+                    // Parallel chunk downloads (when on): connections in use and the measured gain.
+                    state.connections?.let {
+                        Text(ParallelFormat.live(it, state.bytesPerSecond), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    }
                     CancelRow(onCancel)
                 }
 
@@ -463,16 +448,19 @@ private fun StatusCard(state: DownloadState, actions: MainActions, updateHint: S
                             video.warning?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
+                            video.connections?.let {
+                                Text(ParallelFormat.result(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            }
                             FileButtons(video.saved, actions)
                         }
                         is VideoResult.Failed -> {
                             if (state.saved != null) HorizontalDivider()
                             Text(
-                                stringResource(R.string.video_failed_title, video.reason.userTitle),
+                                stringResource(R.string.video_failed_header),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
-                            SelectionContainer { Text(video.detail, style = MaterialTheme.typography.bodySmall) }
+                            FailureBody(video.reason, video.detail, color = MaterialTheme.colorScheme.onSurface)
                             OutlinedButton(onClick = { actions.onRetryVideo(state.videoId) }) { Text(stringResource(R.string.retry_video)) }
                         }
                         null -> Unit
@@ -480,29 +468,18 @@ private fun StatusCard(state: DownloadState, actions: MainActions, updateHint: S
                 }
 
                 is DownloadState.Failed -> {
-                    Text(
-                        state.reason.userTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                    // Plain words first; the original message stays one tap away for bug reports.
+                    FailureBody(
+                        state.reason,
+                        state.detail,
                         color = MaterialTheme.colorScheme.onErrorContainer,
+                        extraHint = updateHint?.takeIf { state.reason == FailureReason.EXTRACTOR_BROKEN },
                     )
-                    // Selectable so the real extractor message can be copied into a bug report.
-                    SelectionContainer {
-                        Text(state.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                    if (updateHint != null && state.reason == FailureReason.EXTRACTOR_BROKEN) {
-                        Text(
-                            updateHint,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { onRetry(state.videoId) }) { Text(stringResource(R.string.retry)) }
                         if (!state.reason.retryable) {
                             Text(
-                                "Retrying is unlikely to help.",
+                                stringResource(R.string.retry_unlikely),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                             )

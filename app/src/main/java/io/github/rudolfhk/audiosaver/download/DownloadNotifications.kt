@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.rudolfhk.audiosaver.MainActivity
 import io.github.rudolfhk.audiosaver.R
+import io.github.rudolfhk.audiosaver.core.engine.explain
 import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.ItemStatus
@@ -59,6 +60,8 @@ internal class DownloadNotifications(private val context: Context) {
                     context.getString(R.string.progress_unknown, formatBytes(state.bytesDownloaded))
                 }
                 val withSpeed = listOfNotNull(text, transferText(context, state.bytesPerSecond, state.secondsLeft)).joinToString(" · ")
+                // Parallel chunks in use: say so where the app name is ("3 connections").
+                state.connections?.takeIf { it.connections > 1 }?.let { builder.setSubText(context.getString(R.string.notification_connections, it.connections)) }
                 builder.setContentText(
                     when {
                         state.videoOnly -> context.getString(R.string.video_only_prefix, withSpeed)
@@ -94,7 +97,7 @@ internal class DownloadNotifications(private val context: Context) {
                     state.saved?.let { context.getString(R.string.notification_done, it.location) },
                     when (video) {
                         is VideoResult.Saved -> context.getString(R.string.notification_video_done, video.height, video.saved.location)
-                        is VideoResult.Failed -> context.getString(R.string.notification_video_failed, video.reason.userTitle)
+                        is VideoResult.Failed -> context.getString(R.string.notification_video_failed, video.reason.explain(video.detail).title)
                         null -> null
                     },
                 )
@@ -105,12 +108,16 @@ internal class DownloadNotifications(private val context: Context) {
                     .setAutoCancel(true)
                     .build()
             }
-            is DownloadState.Failed -> base()
-                .setContentTitle(context.getString(R.string.notification_failed))
-                .setContentText("${state.reason.userTitle}: ${state.detail}")
-                .setStyle(NotificationCompat.BigTextStyle().bigText("${state.reason.userTitle}\n${state.detail}"))
-                .setAutoCancel(true)
-                .build()
+            is DownloadState.Failed -> {
+                // Plain words first (what happened, what to do); the raw message stays in the app.
+                val e = state.reason.explain(state.detail)
+                base()
+                    .setContentTitle(context.getString(R.string.notification_failed_title, e.title))
+                    .setContentText(e.action)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText("${e.explanation}\n${e.action}"))
+                    .setAutoCancel(true)
+                    .build()
+            }
             else -> return // cancelled by the user, or nothing happened: no need to tell them
         }
         notify(RESULT_ID, notification)

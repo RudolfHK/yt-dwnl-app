@@ -299,6 +299,18 @@ class ProcessingPipelineTest {
         }
     }
 
+    @Test fun `parallel chunks report back through the pipeline`() {
+        val done = assertIs<DownloadState.Done>(run(Processing(parallelChunks = true), video = VideoQuality.BEST))
+        val video = assertIs<VideoResult.Saved>(done.video)
+        // The test video is far smaller than two 2 MB chunks: nothing to split, and it says so.
+        assertEquals(io.github.rudolfhk.audiosaver.core.download.ConnectionReport.Note.TOO_SMALL, video.connections?.note)
+        assertTrue(states.filterIsInstance<DownloadState.Downloading>().any { it.connections != null }, "the live progress carries the report")
+        // Off: no report at all.
+        states.clear()
+        val plain = assertIs<VideoResult.Saved>(assertIs<DownloadState.Done>(run(Processing(), video = VideoQuality.BEST)).video)
+        assertNull(plain.connections)
+    }
+
     @Test fun `fallbacks never cost the song`() {
         // No Opus stream -> M4A
         var done = assertIs<DownloadState.Done>(run(Processing(audioFormat = AudioFormat.OPUS), engine = engine(withOpus = false)))

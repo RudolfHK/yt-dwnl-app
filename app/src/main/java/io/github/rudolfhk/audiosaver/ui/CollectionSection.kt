@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,6 +31,11 @@ import androidx.compose.ui.unit.dp
 import io.github.rudolfhk.audiosaver.R
 import io.github.rudolfhk.audiosaver.core.collection.CollectionListing
 import io.github.rudolfhk.audiosaver.core.engine.CollectionItem
+import io.github.rudolfhk.audiosaver.core.engine.FailureReason
+import io.github.rudolfhk.audiosaver.core.engine.explain
+import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
+import io.github.rudolfhk.audiosaver.core.history.savedSummary
+import io.github.rudolfhk.audiosaver.core.pipeline.BatchDownloader
 import io.github.rudolfhk.audiosaver.core.pipeline.BatchItemState
 import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
@@ -59,7 +63,7 @@ internal fun LazyListScope.collectionSection(state: MainUiState, actions: MainAc
             }
         }
         is CollectionUi.Failed -> item {
-            ErrorCard(title = c.reason.userTitle, detail = c.detail) {
+            ErrorCard(reason = c.reason, detail = c.detail) {
                 Button(onClick = actions::onReloadCollection) { Text(stringResource(R.string.retry)) }
             }
         }
@@ -71,6 +75,7 @@ internal fun LazyListScope.collectionSection(state: MainUiState, actions: MainAc
                     item,
                     checked = item.videoId in listing.selected,
                     savedBefore = listing.wasSavedBefore(item.videoId),
+                    savedEntry = state.savedByVideo[item.videoId.value],
                     onToggle = { actions.onToggle(item.videoId) },
                 )
             }
@@ -105,7 +110,7 @@ private fun ListingHeader(listing: CollectionListing, actions: MainActions) {
 }
 
 @Composable
-private fun SongRow(item: CollectionItem, checked: Boolean, savedBefore: Boolean, onToggle: () -> Unit) {
+private fun SongRow(item: CollectionItem, checked: Boolean, savedBefore: Boolean, savedEntry: HistoryEntry?, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -113,7 +118,16 @@ private fun SongRow(item: CollectionItem, checked: Boolean, savedBefore: Boolean
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = checked && item.available, onCheckedChange = { onToggle() }, enabled = item.available)
-        SongText(item, Modifier.weight(1f), dimmed = !item.available, status = if (savedBefore) stringResource(R.string.saved_before) else null)
+        Column(Modifier.weight(1f)) {
+            SongText(item, dimmed = !item.available)
+            // Downloaded before (per the history): what and when, small - the song can still be ticked.
+            val label = savedEntry?.let { e ->
+                stringResource(R.string.already_downloaded, e.savedSummary.orEmpty(), formatShortDate(e.timeMillis))
+            } ?: if (savedBefore) stringResource(R.string.saved_before) else null
+            label?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -202,7 +216,14 @@ private fun BatchRow(row: BatchItemState) {
             }
             "✓ " + listOfNotNull(files, status.warning).joinToString("\n")
         }
-        is ItemStatus.Failed -> "✗ ${status.reason.userTitle}: ${status.detail}"
+        is ItemStatus.Failed -> {
+            val e = status.reason.explain(status.detail)
+            if (status.detail.startsWith(BatchDownloader.NOT_ATTEMPTED)) {
+                "✗ " + stringResource(R.string.not_attempted, e.title)
+            } else {
+                "✗ ${e.title} - ${e.action}"
+            }
+        }
         ItemStatus.Cancelled -> stringResource(R.string.status_cancelled)
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -231,13 +252,10 @@ private fun phaseText(state: DownloadState): String {
 }
 
 @Composable
-private fun ErrorCard(title: String, detail: String, actions: @Composable () -> Unit) {
+private fun ErrorCard(reason: FailureReason, detail: String, actions: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-            SelectionContainer {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-            }
+            FailureBody(reason, detail, color = MaterialTheme.colorScheme.onErrorContainer)
             actions()
         }
     }

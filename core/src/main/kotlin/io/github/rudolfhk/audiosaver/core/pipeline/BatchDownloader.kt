@@ -115,7 +115,7 @@ class BatchDownloader(
         try {
             for (index in items.indices) {
                 stopReason?.let { (reason, detail) ->
-                    items[index] = items[index].copy(status = ItemStatus.Failed(reason, "Not attempted: $detail"))
+                    items[index] = items[index].copy(status = ItemStatus.Failed(reason, "$NOT_ATTEMPTED $detail"))
                     emit()
                     continue
                 }
@@ -171,6 +171,9 @@ class BatchDownloader(
 
     companion object {
         fun forBatch(processing: Processing) = processing.copy(trim = TimeRange.ALL, reviewTags = false)
+
+        /** Prefix of the detail for songs skipped after the batch stopped (rate limit / bot check). */
+        const val NOT_ATTEMPTED = "Not attempted:"
 
         val STOP_BATCH_REASONS = setOf(FailureReason.RATE_LIMITED, FailureReason.BOT_CHECK)
     }

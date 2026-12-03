@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -164,17 +163,16 @@ private fun OutcomeLine(label: String, outcome: FileOutcome) {
             color = MaterialTheme.colorScheme.primary,
         )
     } else {
-        val reason = outcome.reason ?: FailureReason.UNKNOWN
-        SelectionContainer {
-            Text(
-                "✗ $label · ${reason.userTitle}: ${outcome.failureDetail.orEmpty()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        // What went wrong in plain words and what to do; the stored original message on tap.
+        FailureLine(label, outcome.reason ?: FailureReason.UNKNOWN, outcome.failureDetail.orEmpty())
     }
+}
+
+/** "12 Nov" (or "Nov 12") - the date only, short, in the phone's language. */
+@Composable
+internal fun formatShortDate(timeMillis: Long): String {
+    val context = LocalContext.current
+    return DateUtils.formatDateTime(context, timeMillis, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
 }
 
 /** "14:03", "Yesterday", "3 Nov" - in the phone's language and 12/24 h setting. */
@@ -188,7 +186,7 @@ internal fun formatDate(timeMillis: Long): String {
 @Composable
 private fun PreviewHistory() {
     val now = System.currentTimeMillis()
-    val saved = io.github.rudolfhk.audiosaver.core.history.SavedFile("Blender - Big Buck Bunny.m4a", "Music/AudioSaver", "content://x", "audio/mp4", 3_400_000)
+    val saved = io.github.rudolfhk.audiosaver.core.history.SavedFile("Blender - Big Buck Bunny.m4a", "Music/ReelTune", "content://x", "audio/mp4", 3_400_000)
     val entries = listOf(
         HistoryEntry(now - 60_000, "aqz-KE-bpKQ", "Big Buck Bunny", "Blender", audio = FileOutcome(saved = saved)),
         HistoryEntry(

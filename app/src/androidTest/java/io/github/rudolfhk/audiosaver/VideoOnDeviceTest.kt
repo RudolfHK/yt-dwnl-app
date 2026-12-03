@@ -36,7 +36,7 @@ class VideoOnDeviceTest {
     private val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
     private val work = File(context.cacheDir, "device-test").apply { deleteRecursively(); mkdirs() }
     private val savedUris = mutableListOf<Uri>()
-    private val metadata = TrackMetadata("Device Test Tone", "Audio Saver Tests", 2026, "https://www.youtube.com/watch?v=aqz-KE-bpKQ")
+    private val metadata = TrackMetadata("Device Test Tone", "ReelTune Tests", 2026, "https://www.youtube.com/watch?v=aqz-KE-bpKQ")
 
     @After fun cleanUp() {
         savedUris.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
@@ -80,7 +80,7 @@ class VideoOnDeviceTest {
         assertEquals("320", meta[MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH])
         assertEquals("240", meta[MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT])
         assertEquals("Device Test Tone", meta[MediaMetadataRetriever.METADATA_KEY_TITLE])
-        assertEquals("Audio Saver Tests", meta[MediaMetadataRetriever.METADATA_KEY_ARTIST])
+        assertEquals("ReelTune Tests", meta[MediaMetadataRetriever.METADATA_KEY_ARTIST])
     }
 
     @Test fun mergedVideoIsReadLikeANormalVideo() {
@@ -134,7 +134,7 @@ class VideoOnDeviceTest {
         val uri = Uri.parse(saved.uri)
         savedUris += uri
         assertEquals(file.length(), saved.sizeBytes)
-        assertEquals("Movies/AudioSaver", saved.location)
+        assertEquals("Movies/ReelTune", saved.location)
         assertTrue("saved in the Video collection: $uri", uri.toString().startsWith(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY).toString()))
         context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)!!.use {
             assertTrue(it.moveToFirst())
@@ -150,12 +150,12 @@ class VideoOnDeviceTest {
         val saved = MediaStoreAudioSink(context).save(tagged, "Device Test Tone.m4a", "audio/mp4", metadata, null, MediaKind.AUDIO)
         val uri = Uri.parse(saved.uri)
         savedUris += uri
-        assertEquals("Music/AudioSaver", saved.location)
+        assertEquals("Music/ReelTune", saved.location)
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
             assertEquals("Device Test Tone", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE))
-            assertEquals("Audio Saver Tests", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST))
+            assertEquals("ReelTune Tests", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST))
             assertEquals("Device Album", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM))
             assertTrue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER).orEmpty().startsWith("2"))
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()

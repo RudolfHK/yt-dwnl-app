@@ -9,12 +9,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.Modifier
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.ui.SettingsScreen
 import io.github.rudolfhk.audiosaver.ui.TWO_PANE_MIN_WIDTH
+import io.github.rudolfhk.audiosaver.ui.AboutDialog
+import io.github.rudolfhk.audiosaver.ui.AppDrawer
+import io.github.rudolfhk.audiosaver.ui.DuplicateDialog
+import io.github.rudolfhk.audiosaver.ui.GITHUB_URL
+import io.github.rudolfhk.audiosaver.ui.HelpDialog
+import io.github.rudolfhk.audiosaver.ui.MenuEntry
 import io.github.rudolfhk.audiosaver.ui.TagReviewDialog
 import android.content.pm.PackageManager
 import android.os.Build
@@ -127,10 +138,28 @@ class MainActivity : ComponentActivity() {
             val update by viewModel.update.collectAsStateWithLifecycle()
             val updateHint by viewModel.updateHint.collectAsStateWithLifecycle()
             val pendingReview by viewModel.pendingReview.collectAsStateWithLifecycle()
+            val duplicate by viewModel.duplicate.collectAsStateWithLifecycle()
+            val savedByVideo by viewModel.savedByVideo.collectAsStateWithLifecycle()
             var showHistory by rememberSaveable { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
+            var showHelp by rememberSaveable { mutableStateOf(false) }
+            var showAbout by rememberSaveable { mutableStateOf(false) }
+            val drawerState = rememberDrawerState(DrawerValue.Closed)
+            val scope = rememberCoroutineScope()
 
             AudioSaverTheme {
+                if (showAbout) AboutDialog(viewModel.appVersion, onOpenGitHub = { openUrl(GITHUB_URL) }, onDismiss = { showAbout = false })
+                if (showHelp) HelpDialog(onDismiss = { showHelp = false })
+                duplicate?.let { prompt ->
+                    DuplicateDialog(
+                        prompt,
+                        onDownloadAgain = {
+                            viewModel.dismissDuplicate()
+                            proceedWithDownload()
+                        },
+                        onCancel = viewModel::dismissDuplicate,
+                    )
+                }
                 pendingReview?.let { review ->
                     TagReviewDialog(
                         review.proposal,
@@ -152,49 +181,60 @@ class MainActivity : ComponentActivity() {
                     updateSummary = update?.let(viewModel::updateSummary),
                     updateHint = updateHint,
                     appVersion = viewModel.appVersion,
+                    savedByVideo = savedByVideo,
                 )
                 BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     val twoPane = maxWidth >= TWO_PANE_MIN_WIDTH
-                    when {
-                        showSettings -> {
-                            BackHandler { showSettings = false }
-                            SettingsScreen(
-                                settings,
-                                viewModel.buildDescription,
-                                onChange = viewModel::changeSettings,
-                                onReset = viewModel::resetSettings,
-                                onClose = { showSettings = false },
-                            )
+                    val openMenu = { scope.launch { drawerState.open() }; Unit }
+                    // The side menu: everything that used to crowd the header.
+                    val entries = buildList {
+                        // On wide screens the history is already shown next to the downloader.
+                        if (!twoPane) {
+                            add(MenuEntry(stringResource(R.string.history_title), R.drawable.ic_history, history.size.takeIf { it > 0 }?.toString()) { showHistory = true })
                         }
-                        twoPane -> Row(Modifier.fillMaxSize()) {
-                            // Tablets / unfolded phones: the history stays visible next to the downloader.
-                            MainScreen(
-                                mainState, actions,
-                                onOpenSettings = { showSettings = true },
-                                showHistoryButton = false,
-                                modifier = Modifier.weight(1f),
-                            )
-                            VerticalDivider()
-                            HistoryScreen(history, historyActions, showBack = false, modifier = Modifier.weight(1f))
-                        }
-                        showHistory -> {
-                            BackHandler { showHistory = false }
-                            HistoryScreen(
-                                entries = history,
-                                actions = object : HistoryActions by historyActions {
-                                    override fun onClose() { showHistory = false }
-                                    override fun onRetry(entry: HistoryEntry) {
-                                        showHistory = false
-                                        historyActions.onRetry(entry)
-                                    }
-                                },
-                            )
-                        }
-                        else -> MainScreen(
-                            mainState, actions,
-                            onOpenHistory = { showHistory = true },
-                            onOpenSettings = { showSettings = true },
+                        add(
+                            MenuEntry(
+                                stringResource(R.string.settings_title),
+                                R.drawable.ic_settings,
+                                settings.changedCount.takeIf { it > 0 }?.let { stringResource(R.string.drawer_settings_changed, it) },
+                            ) { showSettings = true },
                         )
+                        add(MenuEntry(stringResource(R.string.help_title), R.drawable.ic_help) { showHelp = true })
+                        add(MenuEntry(stringResource(R.string.about_menu), R.drawable.ic_info) { showAbout = true })
+                    }
+                    AppDrawer(drawerState, entries, footer = viewModel.buildDescription) {
+                        when {
+                            showSettings -> {
+                                BackHandler { showSettings = false }
+                                SettingsScreen(
+                                    settings,
+                                    viewModel.buildDescription,
+                                    onChange = viewModel::changeSettings,
+                                    onReset = viewModel::resetSettings,
+                                    onClose = { showSettings = false },
+                                )
+                            }
+                            twoPane -> Row(Modifier.fillMaxSize()) {
+                                // Tablets / unfolded phones: the history stays visible next to the downloader.
+                                MainScreen(mainState, actions, modifier = Modifier.weight(1f), onOpenMenu = openMenu)
+                                VerticalDivider()
+                                HistoryScreen(history, historyActions, showBack = false, modifier = Modifier.weight(1f))
+                            }
+                            showHistory -> {
+                                BackHandler { showHistory = false }
+                                HistoryScreen(
+                                    entries = history,
+                                    actions = object : HistoryActions by historyActions {
+                                        override fun onClose() { showHistory = false }
+                                        override fun onRetry(entry: HistoryEntry) {
+                                            showHistory = false
+                                            historyActions.onRetry(entry)
+                                        }
+                                    },
+                                )
+                            }
+                            else -> MainScreen(mainState, actions, onOpenMenu = openMenu)
+                        }
                     }
                 }
             }
@@ -219,7 +259,12 @@ class MainActivity : ComponentActivity() {
         viewModel.onSharedText(text)
     }
 
+    /** Download button / keyboard "Go": first the "already downloaded?" check, then the download. */
     private fun onDownloadClicked() {
+        if (viewModel.checkBeforeDownload()) proceedWithDownload()
+    }
+
+    private fun proceedWithDownload() {
         val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)

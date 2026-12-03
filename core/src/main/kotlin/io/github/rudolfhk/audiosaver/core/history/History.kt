@@ -83,6 +83,25 @@ data class SavedFile(
 
 internal fun VideoId.historyTitleFallback() = "Video $value"
 
+/** What kind of file this is, for people: "MP3", "M4A", "Opus", "Video 720p". */
+val SavedFile.typeLabel: String
+    get() = when {
+        mimeType.startsWith("video/") || name.endsWith(".mp4", ignoreCase = true) ->
+            listOfNotNull("Video", quality).joinToString(" ")
+        mimeType == "audio/mpeg" || name.endsWith(".mp3", ignoreCase = true) -> "MP3"
+        mimeType == "audio/mp4" || name.endsWith(".m4a", ignoreCase = true) -> "M4A"
+        mimeType == "audio/ogg" || name.endsWith(".opus", ignoreCase = true) -> "Opus"
+        mimeType == "audio/webm" || name.endsWith(".webm", ignoreCase = true) -> "WebM audio"
+        else -> name.substringAfterLast('.', "file").uppercase()
+    }
+
+/** The files this download saved (audio first); empty when nothing was saved. */
+val HistoryEntry.savedFiles: List<SavedFile> get() = listOfNotNull(audio?.saved, video?.saved)
+
+/** "MP3 + Video 720p", or null when nothing was saved. */
+val HistoryEntry.savedSummary: String?
+    get() = savedFiles.map { it.typeLabel }.distinct().joinToString(" + ").ifEmpty { null }
+
 /**
  * What "Retry" asks for: the formats that failed - for a partly saved entry (audio saved, video
  * failed) only the video, so the audio isn't saved a second time. Everything requested otherwise.

@@ -53,7 +53,17 @@ class HistoryLog(private val file: File, private val maxEntries: Int = 1000) {
     fun lastSaved(videoId: String): HistoryEntry? =
         _entries.value.firstOrNull { it.videoId == videoId && it.status != HistoryStatus.FAILED }
 
-    /** Every video with a saved audio file in the history, for "only new songs". */
+    /**
+     * Every download of this video that saved something (audio or video), newest first - what the
+     * "already downloaded" question before a new download lists.
+     */
+    fun savedEntries(videoId: String): List<HistoryEntry> =
+        _entries.value.filter { it.videoId == videoId && it.savedFiles.isNotEmpty() }
+
+    /** The newest download that saved something, per video - for "already downloaded" labels in lists. */
+    fun latestSavedByVideo(): Map<String, HistoryEntry> = latestSaved(_entries.value)
+
+        /** Every video with a saved audio file in the history, for "only new songs". */
     fun savedAudioIds(): Set<String> =
         _entries.value.filter { it.audio?.saved != null }.mapTo(HashSet()) { it.videoId }
 
@@ -80,4 +90,9 @@ class HistoryLog(private val file: File, private val maxEntries: Int = 1000) {
         }
         linesOnDisk = keep.size
     }
+}
+
+/** Newest entry that saved something, per video id ([entries] newest first). */
+fun latestSaved(entries: List<HistoryEntry>): Map<String, HistoryEntry> = buildMap {
+    for (entry in entries) if (entry.savedFiles.isNotEmpty()) putIfAbsent(entry.videoId, entry)
 }

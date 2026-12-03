@@ -7,6 +7,7 @@ import io.github.rudolfhk.audiosaver.core.collection.CollectionListing
 import io.github.rudolfhk.audiosaver.core.engine.AudioSaveException
 import io.github.rudolfhk.audiosaver.core.engine.FailureReason
 import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
+import io.github.rudolfhk.audiosaver.core.history.latestSaved
 import io.github.rudolfhk.audiosaver.core.history.retryOptions
 import io.github.rudolfhk.audiosaver.core.link.CollectionRef
 import io.github.rudolfhk.audiosaver.core.link.LinkParseResult
@@ -45,6 +46,9 @@ sealed interface Target {
     data class Single(val videoId: VideoId) : Target
     data class Collection(val ref: CollectionRef) : Target
 }
+
+/** "This video was saved before": the earlier downloads (newest first) the question lists. */
+data class DuplicatePrompt(val videoId: VideoId, val previous: List<HistoryEntry>)
 
 /** The pick-your-songs list for a mix/album/playlist link. */
 sealed interface CollectionUi {
@@ -174,6 +178,33 @@ class MainViewModel(
     val alreadySaved: StateFlow<HistoryEntry?> by lazy {
         combine(target, history) { t, _ -> (t as? Target.Single)?.let { controller.history.lastSaved(it.videoId.value) } }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }
+
+    /** Newest saved download per video id, for the "already downloaded" labels in song lists. */
+    val savedByVideo: StateFlow<Map<String, HistoryEntry>> by lazy {
+        history.map(::latestSaved).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    }
+
+    private val _duplicate = MutableStateFlow<DuplicatePrompt?>(null)
+
+    /** Set while the "already downloaded - download again?" question is open. */
+    val duplicate: StateFlow<DuplicatePrompt?> = _duplicate.asStateFlow()
+
+    /**
+     * Called before a download starts. For a single link that the history has saved before, it opens
+     * the question instead and returns false; mixes/albums/playlists go ahead (their list already
+     * leaves saved songs unticked and labels them).
+     */
+    fun checkBeforeDownload(): Boolean {
+        val single = target.value as? Target.Single ?: return true
+        val previous = controller.history.savedEntries(single.videoId.value)
+        if (previous.isEmpty()) return true
+        _duplicate.value = DuplicatePrompt(single.videoId, previous)
+        return false
+    }
+
+    fun dismissDuplicate() {
+        _duplicate.value = null
     }
 
     private val _input = MutableStateFlow("")

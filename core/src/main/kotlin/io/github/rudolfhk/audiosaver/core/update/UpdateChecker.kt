@@ -35,9 +35,9 @@ data class UpdateStatus(val appUpdate: Release?, val newerExtractor: Release?) {
     /** One line for the card, or null when everything is current. */
     fun summary(build: BuildInfo): String? = when {
         appUpdate != null && newerExtractor != null ->
-            "Audio Saver ${appUpdate.tag} is available. NewPipeExtractor ${newerExtractor.tag} is out too " +
+            "Version ${appUpdate.tag} of the app is available. NewPipeExtractor ${newerExtractor.tag} is out too " +
                 "(this build has ${build.extractorVersion})."
-        appUpdate != null -> "Audio Saver ${appUpdate.tag} is available (you have ${build.appVersion})."
+        appUpdate != null -> "Version ${appUpdate.tag} of the app is available (you have ${build.appVersion})."
         newerExtractor != null ->
             "NewPipeExtractor ${newerExtractor.tag} is out; this build has ${build.extractorVersion}. " +
                 "If YouTube downloads break, a new app build with it will likely fix them."
@@ -88,7 +88,7 @@ class UpdateChecker(
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/repos/$repo/releases/latest")
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "AudioSaver-update-check")
+            .header("User-Agent", "ReelTune-update-check")
             .build()
         client.newCall(request).execute().use { response ->
             if (response.code == 404) return null

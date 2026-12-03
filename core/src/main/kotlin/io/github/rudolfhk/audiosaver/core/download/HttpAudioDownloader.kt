@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
@@ -23,6 +24,9 @@ import java.io.OutputStream
 fun interface DownloadProgressListener {
     /** [totalBytes] is null when the size is genuinely unknown - show an indeterminate bar then. */
     fun onProgress(bytesDownloaded: Long, totalBytes: Long?)
+
+    /** Only when parallel connections were asked for: how many are in use and what they gain. */
+    fun onConnections(report: ConnectionReport) {}
 }
 
 /**
@@ -49,16 +53,29 @@ class HttpAudioDownloader(
         listener: DownloadProgressListener,
     ): Long = withContext(Dispatchers.IO) {
         val known = source.contentLength?.takeIf { it > 0 }
-        if (connections > 1 && known != null && known > chunkSize * 2) {
-            val variants = Variants(source)
-            try {
-                return@withContext ParallelDownload(source, variants, known, target, listener, minOf(connections, MAX_CONNECTIONS)).run()
-            } catch (_: RangesNotHonoured) {
-                // Host sends whole files only: the sequential path knows how to take that.
+        val requested = connections.coerceIn(1, MAX_CONNECTIONS)
+        if (requested > 1) {
+            if (known != null && known > chunkSize * 2) {
+                val variants = Variants(source)
+                try {
+                    return@withContext ParallelDownload(source, variants, known, target, listener, requested).run()
+                } catch (_: RangesNotHonoured) {
+                    // Host sends whole files only: the sequential path knows how to take that.
+                    listener.onConnections(ConnectionReport(requested, 1, note = ConnectionReport.Note.RANGES_UNSUPPORTED))
+                }
+            } else {
+                listener.onConnections(ConnectionReport(requested, 1, note = ConnectionReport.Note.TOO_SMALL))
             }
         }
         downloadSequential(source, target, listener)
     }
+
+    /**
+     * Parallel chunks go over HTTP/1.1 on purpose: with HTTP/2 (which YouTube's servers speak)
+     * OkHttp would multiplex the "parallel" requests over a single TCP connection - three streams
+     * sharing one connection's bandwidth instead of three connections.
+     */
+    private val parallelClient: OkHttpClient by lazy { client.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).build() }
 
     private suspend fun downloadSequential(source: RemoteFile, target: File, listener: DownloadProgressListener): Long =
         withContext(Dispatchers.IO) {
@@ -226,6 +243,12 @@ class HttpAudioDownloader(
         private val activeLanes = java.util.concurrent.atomic.AtomicInteger(lanes)
         private val progressLock = Any()
 
+        // Single-connection baseline: the first chunk (fetched alone), from a quarter of the way
+        // in - so connection set-up and TCP slow start don't make one connection look slower.
+        private var baselineFromBytes = -1L
+        private var baselineFromNanos = 0L
+        @Volatile private var singleBytesPerSecond: Long? = null
+
         suspend fun run(): Long {
             var from = 0L
             while (from < total) {
@@ -237,7 +260,12 @@ class HttpAudioDownloader(
                 file.setLength(0)
                 val channel = file.channel
                 report()
-                fetch(channel, queue.poll()!!, lane = 0, firstChunk = true)
+                val first = queue.poll()!!
+                fetch(channel, first, lane = 0, firstChunk = true)
+                singleBytesPerSecond = measuredBaseline(first.last - first.first + 1)
+                connections(ConnectionReport(lanes, lanes, singleBytesPerSecond))
+                val parallelFromNanos = System.nanoTime()
+                val parallelFromBytes = received.get()
                 kotlinx.coroutines.coroutineScope {
                     repeat(lanes) { lane ->
                         launch {
@@ -251,6 +279,18 @@ class HttpAudioDownloader(
                 // Chunks handed back by lanes that stopped after a 429.
                 while (true) fetch(channel, queue.poll() ?: break, lane = 0, firstChunk = false)
                 channel.force(false)
+                val span = System.nanoTime() - parallelFromNanos
+                val parallelBps = if (span > 0) ((received.get() - parallelFromBytes) * 1e9 / span).toLong() else null
+                val limited = activeLanes.get() < lanes
+                connections(
+                    ConnectionReport(
+                        requested = lanes,
+                        connections = if (limited) 1 else lanes,
+                        singleConnectionBytesPerSecond = singleBytesPerSecond,
+                        parallelBytesPerSecond = parallelBps,
+                        note = if (limited) ConnectionReport.Note.RATE_LIMITED else null,
+                    ),
+                )
             }
             val done = received.get()
             if (done != total) throw AudioSaveException(FailureReason.DOWNLOAD_FAILED, "Received $done of $total bytes")
@@ -259,6 +299,16 @@ class HttpAudioDownloader(
 
         private fun report() = synchronized(progressLock) { listener.onProgress(received.get(), total) }
 
+        private fun connections(report: ConnectionReport) = synchronized(progressLock) { listener.onConnections(report) }
+
+        private fun measuredBaseline(chunkLength: Long): Long? {
+            if (baselineFromBytes < 0) return null
+            val span = System.nanoTime() - baselineFromNanos
+            // Too quick to time reliably (a tiny chunk on a fast line): better no number than a wrong one.
+            if (span < MIN_BASELINE_NANOS) return null
+            return ((chunkLength - baselineFromBytes) * 1e9 / span).toLong()
+        }
+
         private suspend fun fetch(channel: java.nio.channels.FileChannel, range: LongRange, lane: Int, firstChunk: Boolean) {
             var pos = range.first
             var failuresInARow = 0
@@ -266,7 +316,7 @@ class HttpAudioDownloader(
                 val variant = variants.current
                 val from = pos
                 try {
-                    execute(request(source, variant, variants, from, range.last)) { code, body ->
+                    execute(request(source, variant, variants, from, range.last), parallelClient) { code, body ->
                         val expected = range.last - from + 1
                         when {
                             code == 206 -> Unit
@@ -282,6 +332,10 @@ class HttpAudioDownloader(
                         copy(body, PositionalOutput(channel, from), expected) { copied ->
                             received.addAndGet(from + copied - pos)
                             pos = from + copied
+                            if (firstChunk && baselineFromBytes < 0 && pos - range.first >= (range.last - range.first + 1) / 4) {
+                                baselineFromBytes = pos - range.first
+                                baselineFromNanos = System.nanoTime()
+                            }
                             report()
                         }
                     }
@@ -291,13 +345,16 @@ class HttpAudioDownloader(
                     if (firstChunk) throw e
                     throw AudioSaveException(FailureReason.DOWNLOAD_FAILED, "Server stopped honouring Range requests")
                 } catch (e: TooManyConnections) {
-                    activeLanes.set(1)
+                    if (activeLanes.getAndSet(1) > 1) {
+                        connections(ConnectionReport(lanes, 1, singleBytesPerSecond, note = ConnectionReport.Note.RATE_LIMITED))
+                    }
                     delay(RETRY_DELAY_MS)
                 } catch (e: VariantRejected) {
                     if (!variants.next(variant)) throw refusedByAll(e.failure, variants)
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive()
                     if (++failuresInARow >= maxAttemptsPerChunk) throw networkFailure(e)
+                    if (firstChunk) baselineFromBytes = -1 // the retry pause mustn't count as slow speed
                     delay(RETRY_DELAY_MS * failuresInARow)
                 }
                 // A lane told to stop hands the rest of its chunk back to lane 0.
@@ -323,8 +380,8 @@ class HttpAudioDownloader(
 
     private class Body(val stream: InputStream, val contentLength: Long)
 
-    private suspend fun <T> execute(request: Request, handle: suspend (code: Int, body: Body) -> T): T {
-        val call: Call = client.newCall(request)
+    private suspend fun <T> execute(request: Request, via: OkHttpClient = client, handle: suspend (code: Int, body: Body) -> T): T {
+        val call: Call = via.newCall(request)
         return cancelOnCancellation(call) {
             call.execute().use { response ->
                 handle(response.code, Body(response.body.byteStream(), response.body.contentLength()))
@@ -387,6 +444,9 @@ class HttpAudioDownloader(
 
         /** More than this rarely helps and only invites rate limiting. */
         const val MAX_CONNECTIONS = 3
+
+        /** A baseline needs at least this much time to mean anything. */
+        private const val MIN_BASELINE_NANOS = 20_000_000L
         private const val RETRY_DELAY_MS = 750L
     }
 }

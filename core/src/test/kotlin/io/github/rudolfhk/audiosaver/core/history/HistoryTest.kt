@@ -31,8 +31,8 @@ class HistoryTest {
     private val id = VideoId.of("aqz-KE-bpKQ")
     private var now = 1_000L
     private val recorder = HistoryRecorder { now++ }
-    private val audioFile = SavedAudio("Blender - Big Buck Bunny.m4a", "Music/AudioSaver", "content://media/1", "audio/mp4", 3_000_000)
-    private val videoFile = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/AudioSaver", "content://media/2", "video/mp4", 30_000_000)
+    private val audioFile = SavedAudio("Blender - Big Buck Bunny.m4a", "Music/ReelTune", "content://media/1", "audio/mp4", 3_000_000)
+    private val videoFile = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/ReelTune", "content://media/2", "video/mp4", 30_000_000)
 
     private fun progress(options: DownloadOptions) = listOf(
         DownloadState.Resolving(id),
@@ -102,7 +102,7 @@ class HistoryTest {
     )
 
     @Test fun `batch songs with video record both files, and retry asks only for what failed`() {
-        val video = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/AudioSaver", "content://media/2", "video/mp4", 9_000_000)
+        val video = SavedAudio("Blender - Big Buck Bunny.mp4", "Movies/ReelTune", "content://media/2", "video/mp4", 9_000_000)
         val both = DownloadOptions(video = VideoQuality.P720)
         val entries = recorder.onBatchState(
             7,
@@ -201,6 +201,28 @@ class HistoryTest {
             load(); add(entry(1)); add(entry(2, HistoryStatus.FAILED)); add(videoOnly); failedThenSaved.forEach { add(it) }
         }
         assertEquals(setOf(entry(1).videoId, entry(4).videoId), log.savedAudioIds())
+    }
+
+    @Test fun `what was saved, for the already-downloaded question`() = runBlocking {
+        val mp3 = SavedAudio("A - Song.mp3", "Music/ReelTune", "content://media/3", "audio/mpeg", 4_000_000)
+        val opus = SavedAudio("A - Song.opus", "Music/ReelTune", "content://media/4", "audio/ogg", 4_000_000)
+        val video = SavedAudio("A - Song.mp4", "Movies/ReelTune", "content://media/5", "video/mp4", 9_000_000)
+        val id = "dQw4w9WgXcQ"
+        val log = HistoryLog(File(tmp.root, "h.jsonl")).apply {
+            load()
+            add(HistoryEntry(1, id, "Song", audio = FileOutcome.saved(audioFile)))
+            add(HistoryEntry(2, id, "Song", audio = FileOutcome.failed(FailureReason.NETWORK, "timeout")))
+            add(HistoryEntry(3, id, "Song", audio = FileOutcome.saved(mp3), video = FileOutcome.saved(video, "720p"), videoQuality = "P720"))
+            add(HistoryEntry(4, "other000000", "Other", audio = FileOutcome.saved(opus)))
+            add(HistoryEntry(5, id, "Song", audio = FileOutcome.failed(FailureReason.NETWORK, "x"), video = FileOutcome.saved(video, "480p")))
+        }
+        val saved = log.savedEntries(id)
+        assertEquals(listOf(5L, 3L, 1L), saved.map { it.timeMillis }, "newest first, failures left out")
+        assertEquals(listOf("Video 480p", "MP3 + Video 720p", "M4A"), saved.map { it.savedSummary })
+        assertEquals("Opus", log.latestSavedByVideo()["other000000"]?.savedSummary)
+        assertEquals(5L, log.latestSavedByVideo()[id]?.timeMillis)
+        assertNull(HistoryEntry(6, id, "x", audio = FileOutcome.failed(FailureReason.NETWORK, "x")).savedSummary)
+        assertEquals("WebM audio", SavedFile("a.webm", "Music", "u", "audio/webm", 1).typeLabel)
     }
 
     @Test fun `unknown failure reasons from older versions read back as UNKNOWN`() {

@@ -43,6 +43,9 @@ class HttpAudioDownloaderTest {
     private val downloader = HttpAudioDownloader(client, chunkSize = chunk)
     private val ranges = Collections.synchronizedList(mutableListOf<String?>())
     private val progress = Collections.synchronizedList(mutableListOf<Pair<Long, Long?>>())
+    private val reports = Collections.synchronizedList(mutableListOf<ConnectionReport>())
+    private val connectionIndexes = Collections.synchronizedList(mutableListOf<Int>())
+    @Volatile private var throttlePer10ms: Long? = null
 
     @Before fun start() = server.start()
     @After fun stop() = server.close()
@@ -63,6 +66,7 @@ class HttpAudioDownloaderTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val range = request.headers["Range"]
                 ranges += range
+                connectionIndexes += request.connectionIndex
                 override(n++, range)?.let { return it }
                 if (range == null) return MockResponse.Builder().code(200).body(Buffer().write(payload)).build()
                 val (from, to) = range.removePrefix("bytes=").split('-').map { it.toLong() }
@@ -71,6 +75,8 @@ class HttpAudioDownloaderTest {
                     .code(206)
                     .addHeader("Content-Range", "bytes $from-$end/${payload.size}")
                     .body(Buffer().write(payload, from.toInt(), (end - from + 1).toInt()))
+                    // Per response, like a server that limits each connection's speed.
+                    .apply { throttlePer10ms?.let { throttleBody(it, 10, TimeUnit.MILLISECONDS) } }
                     .build()
             }
         }
@@ -268,7 +274,11 @@ class HttpAudioDownloaderTest {
 
     private fun downloadParallel(source: AudioStreamSource = source(payload.size.toLong()), connections: Int = 3): ByteArray {
         val target = tmp.newFile()
-        runBlocking { smallChunks.download(source, target, connections) { d, t -> progress += d to t } }
+        val listener = object : DownloadProgressListener {
+            override fun onProgress(bytesDownloaded: Long, totalBytes: Long?) { progress += bytesDownloaded to totalBytes }
+            override fun onConnections(report: ConnectionReport) { reports += report }
+        }
+        runBlocking { smallChunks.download(source, target, connections, listener) }
         return target.readBytes()
     }
 
@@ -282,10 +292,41 @@ class HttpAudioDownloaderTest {
         assertEquals(payload.size.toLong() to payload.size.toLong(), progress.last())
     }
 
-    @Test fun `one connection is the default`() {
+    @Test fun `one connection is the default, and then nothing is reported about connections`() {
         serveSlowly()
-        assertContentEquals(payload, run { val t = tmp.newFile(); runBlocking { smallChunks.download(source(payload.size.toLong()), t) { _, _ -> } }; t.readBytes() })
+        assertContentEquals(payload, downloadParallel(connections = 1))
         assertEquals(1, maxInFlight.get())
+        assertTrue(reports.isEmpty(), "$reports")
+    }
+
+    @Test fun `parallel chunks use separate connections and report the speed they gain`() {
+        serve()
+        throttlePer10ms = 5_000 // each response at ~500 kB/s, smoothly paced, like a per-connection limit
+        assertContentEquals(payload, downloadParallel())
+        assertTrue(connectionIndexes.toSet().size >= 3, "parallel requests must not share one connection: $connectionIndexes")
+        val first = reports.first()
+        assertEquals(3, first.connections)
+        val single = first.singleConnectionBytesPerSecond!!
+        assertTrue(single in 300_000L..700_000L, "one connection measured at $single B/s, ~500k expected")
+        val final = reports.last()
+        assertEquals(null, final.note)
+        val gain = final.speedup()!!
+        assertTrue(gain in 2.0..3.6, "3 connections, each limited to ~500 kB/s: gain $gain")
+        assertTrue(ParallelFormat.result(final).startsWith("Downloaded over 3 connections at "), ParallelFormat.result(final))
+    }
+
+    @Test fun `a file too small to split says so`() {
+        serve()
+        val small = payload.copyOf(150_000)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val (from, to) = request.headers["Range"]!!.removePrefix("bytes=").split('-').map { it.toInt() }
+                val end = minOf(to, small.size - 1)
+                return MockResponse.Builder().code(206).body(Buffer().write(small, from, end - from + 1)).build()
+            }
+        }
+        assertContentEquals(small, downloadParallel(source(small.size.toLong())))
+        assertEquals(listOf(ConnectionReport(3, 1, note = ConnectionReport.Note.TOO_SMALL)), reports)
     }
 
     @Test fun `http 429 while parallel drops back to one connection and still finishes`() {
@@ -301,6 +342,8 @@ class HttpAudioDownloaderTest {
         }
         assertContentEquals(payload, downloadParallel())
         assertTrue(maxInFlight.get() > 1)
+        assertTrue(reports.any { it.note == ConnectionReport.Note.RATE_LIMITED && it.connections == 1 }, "$reports")
+        assertEquals(ConnectionReport.Note.RATE_LIMITED, reports.last().note, "the result says it was limited")
         // Requests already in flight finish; once they have, everything runs one at a time.
         val tail = ranges.takeLast(4)
         assertEquals(tail.size, tail.toSet().size, "no chunk fetched twice at the end: $ranges")
@@ -316,6 +359,7 @@ class HttpAudioDownloaderTest {
     @Test fun `a host ignoring Range falls back to the sequential download`() {
         serve { _, _ -> MockResponse.Builder().code(200).body(Buffer().write(payload)).build() }
         assertContentEquals(payload, downloadParallel())
+        assertEquals(listOf(ConnectionReport.Note.RANGES_UNSUPPORTED), reports.map { it.note })
     }
 
     @Test fun `parallel works with the player request style`() {

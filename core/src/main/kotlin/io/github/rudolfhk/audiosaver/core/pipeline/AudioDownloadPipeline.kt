@@ -1,5 +1,7 @@
 package io.github.rudolfhk.audiosaver.core.pipeline
 
+import io.github.rudolfhk.audiosaver.core.download.ConnectionReport
+import io.github.rudolfhk.audiosaver.core.download.DownloadProgressListener
 import io.github.rudolfhk.audiosaver.core.download.HttpAudioDownloader
 import io.github.rudolfhk.audiosaver.core.download.TransferRate
 import io.github.rudolfhk.audiosaver.core.engine.AudioContainer
@@ -75,7 +77,15 @@ data class DownloadOptions(
  * reported as [DownloadState.Failed] instead, like any other failed download.
  */
 sealed interface VideoResult {
-    data class Saved(val saved: SavedAudio, val width: Int, val height: Int, val fps: Int, val warning: String?) : VideoResult
+    data class Saved(
+        val saved: SavedAudio,
+        val width: Int,
+        val height: Int,
+        val fps: Int,
+        val warning: String?,
+        /** With "parallel chunk downloads" on: how the connections were used and what they gained. */
+        val connections: ConnectionReport? = null,
+    ) : VideoResult
     data class Failed(val reason: FailureReason, val detail: String) : VideoResult
 }
 
@@ -98,7 +108,7 @@ data class TrackContext(
 
 data class SavedAudio(
     val displayName: String,
-    /** Human-readable location, e.g. "Music/AudioSaver". */
+    /** Human-readable location, e.g. "Music/ReelTune". */
     val location: String,
     /** content:// URI on Android, file path elsewhere. */
     val uri: String,
@@ -127,6 +137,8 @@ sealed interface DownloadState {
         val bytesPerSecond: Long? = null,
         /** Estimated time to finish everything still to download; null when unknown. */
         val secondsLeft: Long? = null,
+        /** Parallel chunk downloads (video part, when switched on): connections and their gain. */
+        val connections: ConnectionReport? = null,
     ) : DownloadState {
         val fraction: Float? get() = totalBytes?.let { (bytesDownloaded.toDouble() / it).toFloat().coerceIn(0f, 1f) }
     }
@@ -227,7 +239,7 @@ class AudioDownloadPipeline(
                 val withVideo = videoStream != null
                 // Each part gets its own speed meter: between parts the audio is processed and saved,
                 // and that pause must not drag the measured speed down.
-                fun progress(offset: Long) = ThrottledProgress { done, total, rate ->
+                fun progress(offset: Long, connections: () -> ConnectionReport? = { null }) = ThrottledProgress { done, total, rate ->
                     // A single file: whatever the server says (Content-Length) beats nothing. With
                     // several, only a total covering all of them is honest, else indeterminate.
                     val shownTotal = if (!withVideo && !separateMuxAudio) total ?: combinedTotal else combinedTotal
@@ -237,6 +249,7 @@ class AudioDownloadPipeline(
                             videoId, audio.title, offset + done, shownTotal,
                             withVideo = withVideo, videoOnly = !options.saveAudio, uploader = proposed.artist,
                             bytesPerSecond = rate.perSecond, secondsLeft = rate.secondsLeft(shownTotal),
+                            connections = connections(),
                         ),
                     )
                 }
@@ -279,12 +292,24 @@ class AudioDownloadPipeline(
                         } else {
                             raw
                         }
-                        val videoProgress = progress(downloaded)
-                        downloader.download(video, rawVideo, processing.videoConnections, videoProgress::report)
+                        // With parallel chunks on, the downloader says how many connections it uses and
+                        // what they gain; that goes into the progress and the result.
+                        var connectionReport: ConnectionReport? = null
+                        val videoProgress = progress(downloaded) { connectionReport }
+                        downloader.download(
+                            video, rawVideo, processing.videoConnections,
+                            object : DownloadProgressListener {
+                                override fun onProgress(bytesDownloaded: Long, totalBytes: Long?) = videoProgress.report(bytesDownloaded, totalBytes)
+                                override fun onConnections(report: ConnectionReport) {
+                                    connectionReport = report
+                                }
+                            },
+                        )
                         videoProgress.flush()
                         onState(DownloadState.Merging(videoId, metadata.title))
                         // Videos get the thumbnail in its own 16:9 shape, songs the square.
                         saveVideo(metadata.copy(replayGain = null, cover = covers?.picture ?: metadata.cover), video, audioForVideo, rawVideo, merged, taggedVideo)
+                            .copy(connections = connectionReport)
                     } catch (e: Exception) {
                         if (e is CancellationException || !currentCoroutineContext().isActive) throw e
                         // The audio is already saved: report the video's own failure next to it.
