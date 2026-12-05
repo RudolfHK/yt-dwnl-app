@@ -31,7 +31,7 @@ import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.test.Test
@@ -71,8 +71,8 @@ class ProcessingPipelineTest {
     }
 
     private val server = MockWebServer()
-    private val requested = Collections.synchronizedList(mutableListOf<String>())
-    private val states = Collections.synchronizedList(mutableListOf<DownloadState>())
+    private val requested: MutableList<String> = CopyOnWriteArrayList()
+    private val states: MutableList<DownloadState> = CopyOnWriteArrayList()
     private var thumbStatus = 200
     private var smallThumbStatus = 200
     @Volatile private var slowAudio = false

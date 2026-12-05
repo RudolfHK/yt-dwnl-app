@@ -16,7 +16,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.test.Test
@@ -35,8 +35,8 @@ class ParallelOverHttp2Test {
 
     private val payload = Random(7).nextBytes(1_000_000)
     private val server = MockWebServer()
-    private val connections = Collections.synchronizedList(mutableListOf<Int>())
-    private val protocols = Collections.synchronizedList(mutableListOf<String>())
+    private val connections: MutableList<Int> = CopyOnWriteArrayList()
+    private val protocols: MutableList<String> = CopyOnWriteArrayList()
     private val localhost = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
     private val client = HandshakeCertificates.Builder().addTrustedCertificate(localhost.certificate).build().let { trust ->
         OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()

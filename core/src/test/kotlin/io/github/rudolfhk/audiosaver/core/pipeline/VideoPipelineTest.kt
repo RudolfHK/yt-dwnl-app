@@ -30,7 +30,7 @@ import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,8 +47,8 @@ class VideoPipelineTest {
 
     private val server = MockWebServer()
     private val videoId = VideoId.of("aqz-KE-bpKQ")
-    private val states = Collections.synchronizedList(mutableListOf<DownloadState>())
-    private val requested = Collections.synchronizedList(mutableListOf<String>())
+    private val states: MutableList<DownloadState> = CopyOnWriteArrayList()
+    private val requested: MutableList<String> = CopyOnWriteArrayList()
     private var stallVideo = false
     private var videoStatus = 200
 

@@ -30,7 +30,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -43,8 +43,9 @@ class BatchDownloaderTest {
 
     private val server = MockWebServer()
     private val m4a by lazy { javaClass.getResourceAsStream("/tiny.m4a")!!.readBytes() }
-    private val states = Collections.synchronizedList(mutableListOf<BatchState>())
-    private val resolved = Collections.synchronizedList(mutableListOf<String>())
+    /** Copy-on-write: tests read these while the download (on another thread) still appends. */
+    private val states: MutableList<BatchState> = CopyOnWriteArrayList()
+    private val resolved: MutableList<String> = CopyOnWriteArrayList()
 
     /** Video ids starting with "fail" are unavailable, "rate" are rate-limited, "hang" never resolve. */
     private val engine = object : ExtractionEngine {

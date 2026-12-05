@@ -26,7 +26,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -42,7 +42,7 @@ class AudioDownloadPipelineTest {
 
     private val server = MockWebServer()
     private val videoId = VideoId.of("dQw4w9WgXcQ")
-    private val states = Collections.synchronizedList(mutableListOf<DownloadState>())
+    private val states: MutableList<DownloadState> = CopyOnWriteArrayList()
 
     @Before fun start() = server.start()
     @After fun stop() = server.close()

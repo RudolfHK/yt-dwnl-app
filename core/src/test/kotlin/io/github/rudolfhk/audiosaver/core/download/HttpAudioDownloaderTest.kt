@@ -22,7 +22,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -41,10 +41,10 @@ class HttpAudioDownloaderTest {
     private val client = OkHttpClient()
     private val chunk = 300_000L
     private val downloader = HttpAudioDownloader(client, chunkSize = chunk)
-    private val ranges = Collections.synchronizedList(mutableListOf<String?>())
-    private val progress = Collections.synchronizedList(mutableListOf<Pair<Long, Long?>>())
-    private val reports = Collections.synchronizedList(mutableListOf<ConnectionReport>())
-    private val connectionIndexes = Collections.synchronizedList(mutableListOf<Int>())
+    private val ranges: MutableList<String?> = CopyOnWriteArrayList()
+    private val progress: MutableList<Pair<Long, Long?>> = CopyOnWriteArrayList()
+    private val reports: MutableList<ConnectionReport> = CopyOnWriteArrayList()
+    private val connectionIndexes: MutableList<Int> = CopyOnWriteArrayList()
     @Volatile private var throttlePer10ms: Long? = null
 
     @Before fun start() = server.start()
@@ -91,7 +91,7 @@ class HttpAudioDownloaderTest {
     @Test fun `known size downloads in range chunks with determinate progress`() {
         serve()
         assertContentEquals(payload, download(payload.size.toLong()))
-        assertEquals(listOf("bytes=0-299999", "bytes=300000-599999", "bytes=600000-899999", "bytes=900000-999999"), ranges)
+        assertEquals<List<String?>>(listOf("bytes=0-299999", "bytes=300000-599999", "bytes=600000-899999", "bytes=900000-999999"), ranges)
         assertTrue(progress.all { it.second == payload.size.toLong() })
         assertEquals(payload.size.toLong(), progress.last().first)
         assertEquals("test-agent", server.takeRequest().headers["User-Agent"])
@@ -184,7 +184,7 @@ class HttpAudioDownloaderTest {
         rangeAsQueryParameter = true, requestNumberParameter = true, postBody = byteArrayOf(0x78, 0),
     )
     private val headerStyle = RequestVariant("header", mapOf("User-Agent" to "visionos-ua"))
-    private val requests = Collections.synchronizedList(mutableListOf<RecordedRequest>())
+    private val requests: MutableList<RecordedRequest> = CopyOnWriteArrayList()
 
     private fun variantSource(vararg variants: RequestVariant) =
         source(payload.size.toLong()).copy(requestVariants = variants.toList())

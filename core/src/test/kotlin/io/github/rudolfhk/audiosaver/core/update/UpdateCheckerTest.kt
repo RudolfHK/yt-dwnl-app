@@ -10,7 +10,7 @@ import org.junit.After
 import org.junit.Before
 import java.io.IOException
 import java.time.LocalDate
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -23,7 +23,7 @@ class UpdateCheckerTest {
 
     private val server = MockWebServer()
     private val responses = mutableMapOf<String, MockResponse>()
-    private val paths = Collections.synchronizedList(mutableListOf<String>())
+    private val paths: MutableList<String> = CopyOnWriteArrayList()
     private val build = BuildInfo("1.0", "65cabc2 (dev, 2026-10-05)", LocalDate.of(2026, 10, 5))
 
     @Before fun start() {
