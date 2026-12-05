@@ -39,7 +39,7 @@ data class UpdateStatus(val appUpdate: Release?, val newerExtractor: Release?) {
                 "(this build has ${build.extractorVersion})."
         appUpdate != null -> "Version ${appUpdate.tag} of the app is available (you have ${build.appVersion})."
         newerExtractor != null ->
-            "NewPipeExtractor ${newerExtractor.tag} is out; this build has ${build.extractorVersion}. " +
+            "NewPipeExtractor ${newerExtractor.tag} is out. This build has ${build.extractorVersion}. " +
                 "If YouTube downloads break, a new app build with it will likely fix them."
         else -> null
     }
@@ -47,7 +47,7 @@ data class UpdateStatus(val appUpdate: Release?, val newerExtractor: Release?) {
     /** Appended to "YouTube changed something" errors, where an update is the real fix. */
     fun brokenExtractorHint(): String? = when {
         appUpdate != null -> "A newer app build (${appUpdate.tag}) is available and may fix this."
-        newerExtractor != null -> "NewPipeExtractor ${newerExtractor.tag} is out; an app build with it may fix this."
+        newerExtractor != null -> "NewPipeExtractor ${newerExtractor.tag} is out. An app build with it may fix this."
         else -> null
     }
 }

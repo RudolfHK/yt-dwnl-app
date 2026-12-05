@@ -16,10 +16,10 @@ No library, no accounts, no in-app playback, no browsing.
 
 - Kotlin + Jetpack Compose, minSdk 29 (Android 10), compile/target SDK 37 (Android 17)
 - Extraction: [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), behind a swappable interface
-- Output: MP3 by default (encoded on the phone, plays on every player and car stereo), with embedded
-  title/artist/year tags and the thumbnail as cover art, saved to `Music/MediaKeep` through MediaStore — **no storage
-  permission**. Optionally M4A (YouTube's own AAC, not re-encoded, written as a standard M4A) or Opus (`.opus`, also
-  not re-encoded).
+- Output: Opus by default (YouTube's best audio stream as a `.opus` file, not re-encoded, so it's ready right after
+  the download), with embedded title/artist/year tags and the thumbnail as cover art, saved to `Music/MediaKeep`
+  through MediaStore — **no storage permission**. Optionally M4A (YouTube's own AAC, not re-encoded, written as a
+  standard M4A) or MP3 (encoded on the phone, for old players).
 - License: **GPL-3.0-or-later** (required by NewPipeExtractor, see below)
 
 ## The name
@@ -131,11 +131,13 @@ For a personal tool (or a FOSS app) that's fine, and the project is licensed acc
 fine for a closed-source or proprietary app — in that case the `engine-newpipe` module would have to be replaced by a
 non-GPL engine (the interface makes that mechanically easy, but no comparable non-GPL extractor exists today).
 
-### Audio format: MP3 by default, M4A/Opus without re-encoding, no FFmpeg
+### Audio format: Opus by default, M4A/MP3 as options, no FFmpeg
 
-*Originally the app saved M4A only (below). Since December 2026 **MP3 is the default** — it plays on every player and
-car stereo, which matters more to most people than avoiding one generation of lossy coding — and M4A/Opus are
-options. The reasoning below still describes the M4A option.*
+*Originally the app saved M4A only (below). Early December 2026 MP3 became the default; since 5 December 2026
+**Opus is the default**: it's YouTube's best stream and needs no encoding, so a song is ready right after the
+download, while MP3 encoding took noticeable time per song. Opus plays on Android, Windows, macOS/iOS and most
+apps; some old car stereos can't play it, which is what the MP3 option is for. The reasoning below still describes
+the M4A option.*
 
 YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 48 kbps (139) and Opus in WebM
 (249/250/251). The app picks the original-language, highest-bitrate **M4A** stream and saves it **without re-encoding**:
@@ -210,7 +212,7 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
 
 ## Audio, video or both (single videos)
 
-Two equal checkboxes, both remembered: **Audio** (MP3 by default) and **Video (MP4)**. Any combination works; with neither the
+Two equal checkboxes, both remembered: **Audio** (Opus by default) and **Video (MP4)**. Any combination works; with neither the
 download button is disabled and says why. The button follows the choice (*Download audio* / *Download video* /
 *Download audio + video*); the quality chips — *Best (up to 1080p)*, *720p*, *480p*, *360p* — appear when Video is on.
 The audio goes to `Music/MediaKeep/`, the MP4 to `Movies/MediaKeep/Artist - Title.mp4` (MediaStore Video
@@ -222,9 +224,9 @@ once a second of data exists and only when the total size is known. Encoding an 
 its own percentage and time left. The notification is refreshed at most twice a second (Android drops faster
 updates, which used to leave it showing stale progress).
 
-**Which audio format.** "Audio" is MP3 by default: in practice not every car stereo and player handles M4A, and MP3
-plays everywhere. It costs a few seconds of encoding on the phone per song and one generation of lossy coding. M4A
-(YouTube's own AAC, not re-encoded) and Opus are one tap away in Advanced settings.
+**Which audio format.** "Audio" is Opus by default: YouTube's best stream, not re-encoded, ready as soon as it's
+downloaded. MP3 (encoded on the phone, a few seconds per song, plays on any old car stereo) and M4A (YouTube's AAC,
+not re-encoded) are one tap away in Advanced settings.
 
 **Video only** still downloads the audio stream — it's the MP4's soundtrack — but saves only the MP4. If the video
 can't be made, that's a normal failed download (red card, specific reason, *Retry*), not a half success.
@@ -303,7 +305,7 @@ and in the history.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Audio format** | MP3 | **MP3** (default): decoded with MediaCodec and encoded on the phone (LAME CBR 192 kbps, ID3v2.3 + ID3v1, cover); plays everywhere; shows encoding progress. Earlier installs that had M4A move to MP3 once; an Opus choice is kept. **M4A** (AAC as-is, rewritten as a standard M4A). **Opus**: YouTube's higher-quality stream (≈160 kbps, itag 251) remuxed from WebM into a standard Ogg Opus `.opus` file (RFC 7845) with Vorbis-comment tags and the cover — no re-encoding, bit-identical audio; needs a newer player. **MP3**: decoded with MediaCodec and encoded on the phone (LAME CBR 192 kbps, ID3v2.3 + ID3v1) for old car stereos; slower and a generation of lossy coding. With *Video* also ticked, the MP4 still gets YouTube's AAC (an extra ~3 MB download for Opus). If the chosen format isn't possible (no Opus stream, decoder missing), the song is saved in the next best format and the card says so. |
+| **Audio format** | Opus | **Opus** (default since 5 Dec 2026). Installs still on the earlier MP3 default move to Opus once; an M4A choice is kept. If a video has no Opus stream, M4A is saved and the card says so. **MP3**: decoded with MediaCodec and encoded on the phone (LAME CBR 192 kbps, ID3v2.3 + ID3v1, cover); plays everywhere; shows encoding progress. **M4A** (AAC as-is, rewritten as a standard M4A). **Opus**: YouTube's higher-quality stream (≈160 kbps, itag 251) remuxed from WebM into a standard Ogg Opus `.opus` file (RFC 7845) with Vorbis-comment tags and the cover — no re-encoding, bit-identical audio; needs a newer player. **MP3**: decoded with MediaCodec and encoded on the phone (LAME CBR 192 kbps, ID3v2.3 + ID3v1) for old car stereos; slower and a generation of lossy coding. With *Video* also ticked, the MP4 still gets YouTube's AAC (an extra ~3 MB download for Opus). If the chosen format isn't possible (no Opus stream, decoder missing), the song is saved in the next best format and the card says so. |
 | **Cut start and end** | off | Start/end fields (`m:ss`, `h:mm:ss`, `83`, `1:23.5`) under single links, e.g. to skip a music video's intro. M4A/Opus are cut at codec frame boundaries (≈20 ms) without re-encoding; Opus keeps the standard 80 ms pre-roll so the first sound is clean; MP3 is cut sample-exactly. Audio file only. |
 | **Trim silence** | off | Decodes once, finds where the sound starts and ends (peak below −50 dBFS, 150 ms margin kept) and cuts there, combined with a manual cut. Also for batches. |
 | **Loudness tags** | off | EBU R128 / ITU-R BS.1770 integrated loudness of the (cut) song → **ReplayGain 2.0** track gain/peak (reference −18 LUFS) in M4A (`----:com.apple.iTunes:REPLAYGAIN_*`) and MP3 (`TXXX`), **`R128_TRACK_GAIN`** in Opus (RFC 7845 forbids REPLAYGAIN_* there). The audio itself is unchanged; players with ReplayGain support play songs from different videos at a similar volume. Measured within 0.3 LU of ffmpeg's `ebur128`. |
@@ -449,8 +451,9 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     help, ⓘ the version, build date, libraries and the GitHub link (opens the browser). A downloaded video shows a
     16:9 cover in the gallery, the song a square one. Light and dark mode both use orange/purple; the launcher icon
     is the waveform-with-arrow, and with themed icons on it follows the wallpaper.
-21. **This round's fixes.** Fresh install: Settings shows **MP3** selected; downloads end in *Encoding MP3… 45% · 12 s
-    left* and play in any player and in the car. Switch to M4A: the `.m4a` plays in Samsung Music / the car / Windows
+21. **Formats and progress.** Fresh install: Settings shows **Opus** selected and downloads are ready right after the
+    download (an `.opus` file). Switch to MP3: downloads end in *Encoding MP3… 45% · 12 s left* and play in any
+    player and in the car. Help (☰ → Help) is short, without dashes or semicolons. Switch to M4A: the `.m4a` plays in Samsung Music / the car / Windows
     with the right length. During any download the card and the notification show e.g. "1.8 MB/s · 12 s left". Paste a
     mix link: the Audio/Video checkboxes are there; tick Video and download 2 songs: each gives an MP3 and an MP4.
     Launch the app on Android 12+: the splash shows the waveform icon on a purple circle, never the old note icon.

@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Everything on the "Advanced settings" screen. Defaults are what a new install gets. */
 data class Settings(
-    /** MP3: plays on everything, including old car stereos. */
-    val audioFormat: AudioFormat = AudioFormat.MP3,
+    /** Opus: YouTube's best audio, not re-encoded, so it's ready right after the download. */
+    val audioFormat: AudioFormat = AudioFormat.OPUS,
     val coverArt: Boolean = true,
     val smartTitles: Boolean = true,
     val replayGain: Boolean = false,
@@ -82,13 +82,16 @@ class AdvancedSettings(context: Context) {
     fun reset() = update { Settings() }
 
     /**
-     * Version 1 stored every key on any change, so a stored "M4A" mostly meant "never touched the
-     * format". Version 2 makes MP3 the default; M4A users move to it, an Opus choice is kept.
+     * Every key is stored on any change, so a stored format usually just means "whatever the default
+     * was then". Version 2 made MP3 the default (M4A moved to it). Version 3 makes Opus the default:
+     * MP3 moves to it once. M4A stored after version 2 was a real choice and is kept.
      */
     private fun migrate() {
-        if (prefs.getInt(K_SCHEMA, 1) >= SCHEMA) return
+        val from = prefs.getInt(K_SCHEMA, 1)
+        if (from >= SCHEMA) return
         val editor = prefs.edit()
-        if (prefs.getString(K_FORMAT, null) == AudioFormat.M4A.name) editor.remove(K_FORMAT)
+        val stored = prefs.getString(K_FORMAT, null)
+        if (stored == AudioFormat.MP3.name || (from < 2 && stored == AudioFormat.M4A.name)) editor.remove(K_FORMAT)
         editor.putInt(K_SCHEMA, SCHEMA).apply()
     }
 
@@ -118,6 +121,6 @@ class AdvancedSettings(context: Context) {
         const val K_PARALLEL = "parallel_chunks"
         const val K_UPDATES = "update_check"
         const val K_SCHEMA = "schema"
-        const val SCHEMA = 2
+        const val SCHEMA = 3
     }
 }

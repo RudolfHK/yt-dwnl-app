@@ -84,7 +84,7 @@ data class MainUiState(
     val saveAudio: Boolean = true,
     /** This video is already in the history as saved: a hint, never a block. */
     val alreadySaved: HistoryEntry? = null,
-    val audioFormat: AudioFormat = AudioFormat.MP3,
+    val audioFormat: AudioFormat = AudioFormat.OPUS,
     /** "Cut start and end" is on: show the start/end fields for single links. */
     val trimEnabled: Boolean = false,
     val trimStart: String = "",

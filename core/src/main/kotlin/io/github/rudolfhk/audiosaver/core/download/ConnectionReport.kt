@@ -46,9 +46,9 @@ object ParallelFormat {
 
     /** While downloading; [currentBytesPerSecond] is the overall speed right now. */
     fun live(report: ConnectionReport, currentBytesPerSecond: Long?): String = when (report.note) {
-        ConnectionReport.Note.TOO_SMALL -> "Parallel download: not needed - the file is small"
-        ConnectionReport.Note.RANGES_UNSUPPORTED -> "Parallel download: this server only sends whole files - one connection"
-        ConnectionReport.Note.RATE_LIMITED -> "Parallel download: YouTube allowed only one connection - continuing with one"
+        ConnectionReport.Note.TOO_SMALL -> "Parallel download: not needed, the file is small"
+        ConnectionReport.Note.RANGES_UNSUPPORTED -> "Parallel download: this server only sends whole files, so one connection"
+        ConnectionReport.Note.RATE_LIMITED -> "Parallel download: YouTube allowed only one connection, continuing with one"
         null -> {
             val n = "${report.connections} connections"
             when {

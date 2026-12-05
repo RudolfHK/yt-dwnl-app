@@ -133,7 +133,7 @@ class BatchDownloader(
                 val blocked = (last as? DownloadState.Failed)?.reason
                     ?: ((last as? DownloadState.Done)?.video as? VideoResult.Failed)?.reason
                 if (blocked != null && blocked in STOP_BATCH_REASONS) {
-                    stopReason = blocked to "${blocked.userTitle} - stopped the rest of the batch."
+                    stopReason = blocked to "${blocked.userTitle}, so the rest of the batch was stopped."
                 }
                 emit()
             }
@@ -158,7 +158,7 @@ class BatchDownloader(
                 (video as? VideoResult.Failed)?.let { ItemStatus.Failed(it.reason, it.detail) }
                     ?: ItemStatus.Failed(FailureReason.UNKNOWN, "Finished without saving a file")
             } else {
-                val videoProblem = (video as? VideoResult.Failed)?.let { "Video failed: ${it.reason.userTitle} - ${it.detail}" }
+                val videoProblem = (video as? VideoResult.Failed)?.let { "Video failed: ${it.reason.userTitle}. ${it.detail}" }
                 val warning = listOfNotNull(state.taggingWarning, (video as? VideoResult.Saved)?.warning, videoProblem)
                     .joinToString("\n").ifEmpty { null }
                 ItemStatus.Saved(main, warning, video)

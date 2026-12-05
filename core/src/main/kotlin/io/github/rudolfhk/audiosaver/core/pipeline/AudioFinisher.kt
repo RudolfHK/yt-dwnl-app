@@ -80,22 +80,22 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
                     }
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive() // an interrupted cancel surfaces as an IOException
-                    warnings += "Couldn't analyse the audio (${e.message}); saved without loudness/silence processing."
+                    warnings += "Couldn't analyse the audio (${e.message}). Saved without loudness and silence processing."
                 }
             }
         }
 
         var format = processing.audioFormat
         if (format == AudioFormat.MP3 && decoder == null) {
-            warnings += "MP3 export needs an audio decoder, which isn't available; saved as ${container.name}."
+            warnings += "MP3 export needs an audio decoder, which isn't available. Saved as ${container.name}."
             format = if (container == AudioContainer.WEBM_OPUS) AudioFormat.OPUS else AudioFormat.M4A
         }
         if (format == AudioFormat.OPUS && container != AudioContainer.WEBM_OPUS) {
-            warnings += "This video has no Opus stream; saved as M4A instead."
+            warnings += "This video has no Opus stream. Saved as M4A instead."
             format = AudioFormat.M4A
         }
         if (format == AudioFormat.M4A && container == AudioContainer.WEBM_OPUS) {
-            warnings += "This video has no AAC stream; saved as Opus instead."
+            warnings += "This video has no AAC stream. Saved as Opus instead."
             format = AudioFormat.OPUS
         }
 
@@ -109,7 +109,7 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
                     FinishedAudio(out, "mp3", "audio/mpeg", md, warnings)
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive() // an interrupted cancel surfaces as an IOException
-                    warnings += "MP3 encoding failed (${e.message}); saved in YouTube's original format instead."
+                    warnings += "MP3 encoding failed (${e.message}). Saved in YouTube's original format instead."
                     finishOriginal(raw, container, md, range, warnings, onStep)
                 }
             }
@@ -147,13 +147,13 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
             source = regular
         } catch (e: NotFragmentedException) {
             // Already a regular MP4: fine as it is, but it can't be cut.
-            if (!range.isWholeTrack) warnings += "Couldn't cut this file (${e.message}); saved the whole track."
+            if (!range.isWholeTrack) warnings += "Couldn't cut this file (${e.message}). Saved the whole track."
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive() // an interrupted cancel surfaces as an IOException
             warnings += if (range.isWholeTrack) {
-                "Saved in YouTube's streaming layout (${e.message}); some players may not play it."
+                "Saved in YouTube's streaming layout (${e.message}). Some players may not play it."
             } else {
-                "Couldn't cut (${e.message}); saved the whole track."
+                "Couldn't cut (${e.message}). Saved the whole track."
             }
         }
         currentCoroutineContext().ensureActive()

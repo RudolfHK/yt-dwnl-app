@@ -180,7 +180,7 @@ private fun FormatPicker(selected: AudioFormat, onSelect: (AudioFormat) -> Unit)
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             // The default first.
-            val order = listOf(AudioFormat.MP3, AudioFormat.M4A, AudioFormat.OPUS)
+            val order = listOf(AudioFormat.OPUS, AudioFormat.M4A, AudioFormat.MP3)
             order.forEachIndexed { i, format ->
                 SegmentedButton(
                     selected = format == selected,

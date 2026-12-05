@@ -34,7 +34,7 @@ object FailureExplainer {
             )
             FailureReason.BOT_CHECK -> FailureExplanation(
                 "YouTube wants to check you're not a bot",
-                "YouTube is suspicious of your network - VPNs, public Wi-Fi and many downloads in a row often cause this.",
+                "YouTube is suspicious of your network. VPNs, public Wi-Fi and many downloads in a row often cause this.",
                 "Turn off any VPN, switch networks or wait a while, then tap Retry.",
                 retryable = true,
             )
@@ -70,7 +70,7 @@ object FailureExplainer {
             )
             FailureReason.LIVE_STREAM -> FailureExplanation(
                 "Live streams can't be saved",
-                "This video is live right now; there's no finished file yet.",
+                "This video is live right now, so there's no finished file yet.",
                 "Try again once the stream has ended and YouTube offers the recording.",
                 retryable = false,
             )
@@ -110,20 +110,20 @@ object FailureExplainer {
         )
         "timeout" in text || "timed out" in text -> FailureExplanation(
             "The connection timed out",
-            "YouTube didn't answer in time - usually a weak or overloaded connection.",
+            "YouTube didn't answer in time. Usually the connection is weak or busy.",
             "Tap Retry, ideally on a stronger connection or Wi-Fi.",
             retryable = true,
         )
         "ssl" in text || "certificate" in text || "trust anchor" in text || "handshake" in text -> FailureExplanation(
             "Couldn't open a secure connection",
-            "Something between your phone and YouTube interfered - often a public Wi-Fi login page or a filtering network.",
-            "If you're on public Wi-Fi, open a browser and log in first; otherwise switch networks and tap Retry.",
+            "Something between your phone and YouTube interfered, often a public Wi-Fi login page or a filtering network.",
+            "On public Wi-Fi, open a browser and log in first. Otherwise switch networks and tap Retry.",
             retryable = true,
         )
         else -> FailureExplanation(
             "The connection was interrupted",
             "The connection to YouTube dropped during the download.",
-            "Check your connection and tap Retry - it starts over cleanly.",
+            "Check your connection and tap Retry. It starts over cleanly.",
             retryable = true,
         )
     }
@@ -134,13 +134,13 @@ object FailureExplainer {
             status == 403 -> FailureExplanation(
                 "YouTube refused the download",
                 "The download link expired or YouTube blocked this request.",
-                "Tap Retry - it asks YouTube for a fresh link. If it keeps happening, wait a while or switch networks.",
+                "Tap Retry to get a fresh link from YouTube. If it keeps happening, wait a while or switch networks.",
                 retryable = true,
             )
             status == 404 || status == 410 -> FailureExplanation(
                 "The file is gone from YouTube's servers",
                 "The download link pointed to a file YouTube no longer serves.",
-                "Tap Retry - it asks YouTube for a fresh link.",
+                "Tap Retry to get a fresh link from YouTube.",
                 retryable = true,
             )
             status != null && status >= 500 -> FailureExplanation(
@@ -158,13 +158,13 @@ object FailureExplainer {
             "time limit" in text -> FailureExplanation(
                 "Android stopped the download",
                 "Android limits how long apps may download in the background, and that limit was reached.",
-                "Open the app and tap Retry; keeping it open helps.",
+                "Open the app and tap Retry. Keeping it open helps.",
                 retryable = true,
             )
             ("received" in text && " of " in text) || "range" in text -> FailureExplanation(
                 "The download stopped before it was complete",
                 "YouTube's server ended the transfer early or answered in an unexpected way.",
-                "Tap Retry - it starts over cleanly.",
+                "Tap Retry. It starts over cleanly.",
                 retryable = true,
             )
             else -> FailureExplanation(

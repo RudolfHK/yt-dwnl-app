@@ -24,7 +24,7 @@ class ConnectionReportTest {
             ParallelFormat.live(ConnectionReport(3, 3, singleConnectionBytesPerSecond = 1_000_000), 1_100_000),
         )
         assertEquals(
-            "Parallel download: YouTube allowed only one connection - continuing with one",
+            "Parallel download: YouTube allowed only one connection, continuing with one",
             ParallelFormat.live(ConnectionReport(3, 1, note = ConnectionReport.Note.RATE_LIMITED), null),
         )
     }
