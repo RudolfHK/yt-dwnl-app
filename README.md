@@ -322,13 +322,18 @@ and in the history.
   surfaces), defined once in `ui/Theme.kt` as full Material 3 light and dark schemes. Brand colours on every phone —
   no wallpaper ("dynamic") colours — and every text/background pair is at least WCAG AA (4.5:1). The window
   background, notification accent and icon use the same values, so there's no colour jump at launch.
-- **Launch splash (Android 12+):** set explicitly in the theme (`values-v31`) — the waveform glyph on a purple circle
+- **Launch splash (Android 12+):** set explicitly in the theme (`values-v31`) — the M-and-arrow glyph on a purple circle
   over the app's background — as its own drawable, so the system never draws a copy of the old launcher icon it may
   still have cached. CI builds now get a rising `versionCode` (the run number), so phones refresh everything they
   cache per version; before, every build was version 1 and looked "unchanged" to the system.
-- **Icon:** a minimal sound waveform with a download arrow landing on a tray ("audio from a video, saved"), orange
-  and white on a purple-to-black gradient. Adaptive icon with a monochrome layer for themed icons (Android 13+),
-  everything inside the 66 dp safe zone; the notification icon is the same glyph.
+- **Icon (since 5 Dec 2026):** an **M whose middle V turns into a download arrow** — the M of Media Keep, and
+  saving media. White legs, orange V and arrow, on the purple-to-black gradient. Adaptive icon with a monochrome layer
+  for themed icons (Android 13+), scaled to stay inside the 66 dp safe zone of every launcher mask; the splash, the
+  in-app logo and the notification icon use the same glyph. Before choosing it, it was compared with well-known M
+  marks: MEGA (a plain white M on a red circle, cloud storage) and Motorola (a pointed "batwing" M in a circle) are
+  the closest; this one differs in colour, letter shape and the built-in arrow. "M plus arrow" is also a common
+  generic motif. That was a plausibility check, not a formal trademark clearance. (Earlier: a waveform with a
+  download arrow.)
 - **Main screen header:** just the logo, the name and a menu button (☰). It opens a **side menu** sliding in from
   that side (from the left in right-to-left languages) with *History* (number of entries), *Advanced settings*
   ("2 changed" when not on defaults), *Help* and *About*; back or a tap outside closes it. On tablets the history is
@@ -450,13 +455,13 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     files stay. Settings: changing a switch tints it and shows *Changed*; *Reset* appears and asks first. ? shows the
     help, ⓘ the version, build date, libraries and the GitHub link (opens the browser). A downloaded video shows a
     16:9 cover in the gallery, the song a square one. Light and dark mode both use orange/purple; the launcher icon
-    is the waveform-with-arrow, and with themed icons on it follows the wallpaper.
+    is the M with the download arrow, and with themed icons on it follows the wallpaper.
 21. **Formats and progress.** Fresh install: Settings shows **Opus** selected and downloads are ready right after the
     download (an `.opus` file). Switch to MP3: downloads end in *Encoding MP3… 45% · 12 s left* and play in any
     player and in the car. Help (☰ → Help) is short, without dashes or semicolons. Switch to M4A: the `.m4a` plays in Samsung Music / the car / Windows
     with the right length. During any download the card and the notification show e.g. "1.8 MB/s · 12 s left". Paste a
     mix link: the Audio/Video checkboxes are there; tick Video and download 2 songs: each gives an MP3 and an MP4.
-    Launch the app on Android 12+: the splash shows the waveform icon on a purple circle, never the old note icon.
+    Launch the app on Android 12+: the splash shows the M-and-arrow icon on a purple circle, never an older icon.
 22. **Rename, menu, duplicates, errors, parallel.** The launcher and share sheet say *Media Keep*; new files land in
     `Music/MediaKeep` / `Movies/MediaKeep`. The header has only logo, name and ☰; ☰ slides the menu in from the right
     with History (count), Advanced settings ("2 changed"), Help, About; back closes it. Download a song twice: the

@@ -5,9 +5,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Sound waveform (bars) with a download arrow landing on a tray: "audio from a video, saved". -->
-    <path android:strokeColor="#FF000000" android:strokeWidth="6" android:strokeLineCap="round"
-        android:pathData="M28,49v10M39,42v24M69,42v24M80,49v10" />
-    <path android:strokeColor="#FF000000" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M54,32v33M46,57l8,8l8,-8M36,77h36" />
+    <!-- "M" whose middle V turns into a download arrow: Media Keep, saving media. Scaled to 85 %
+         around the centre so every corner stays inside the 66 dp safe zone of all launcher masks. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.85" android:scaleY="0.85">
+        <path android:strokeColor="#FF000000" android:strokeWidth="8" android:strokeLineCap="round"
+            android:pathData="M31,78V32M77,78V32" />
+        <path android:strokeColor="#FF000000" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M31,32L54,57L77,32" />
+        <path android:strokeColor="#FF000000" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M54,57V78M46,71L54,79L62,71" />
+    </group>
 </vector>
