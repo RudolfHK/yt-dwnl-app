@@ -20,12 +20,6 @@ fun interface PcmDecoder {
     fun decode(file: File, sink: PcmSink)
 }
 
-/** Fans one decoding pass out to several sinks. */
-class TeeSink(private val sinks: List<PcmSink>) : PcmSink {
-    override fun start(sampleRate: Int, channels: Int) = sinks.forEach { it.start(sampleRate, channels) }
-    override fun write(samples: ShortArray, count: Int) = sinks.forEach { it.write(samples, count) }
-}
-
 /** A part of a track, in milliseconds. [endMs] null = to the end. */
 data class TimeRange(val startMs: Long = 0, val endMs: Long? = null) {
     init {

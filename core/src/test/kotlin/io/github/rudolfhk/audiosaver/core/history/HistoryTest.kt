@@ -219,8 +219,8 @@ class HistoryTest {
         val saved = log.savedEntries(id)
         assertEquals(listOf(5L, 3L, 1L), saved.map { it.timeMillis }, "newest first, failures left out")
         assertEquals(listOf("Video 480p", "MP3 + Video 720p", "M4A"), saved.map { it.savedSummary })
-        assertEquals("Opus", log.latestSavedByVideo()["other000000"]?.savedSummary)
-        assertEquals(5L, log.latestSavedByVideo()[id]?.timeMillis)
+        assertEquals("Opus", latestSaved(log.entries.value)["other000000"]?.savedSummary)
+        assertEquals(5L, latestSaved(log.entries.value)[id]?.timeMillis)
         assertNull(HistoryEntry(6, id, "x", audio = FileOutcome.failed(FailureReason.NETWORK, "x")).savedSummary)
         assertEquals("WebM audio", SavedFile("a.webm", "Music", "u", "audio/webm", 1).typeLabel)
     }

@@ -34,7 +34,7 @@ import io.github.rudolfhk.audiosaver.R
 import kotlinx.coroutines.launch
 
 /** One destination in the side menu. */
-class MenuEntry(val label: String, @DrawableRes val icon: Int, val badge: String? = null, val onClick: () -> Unit)
+class MenuEntry(val label: String, @param:DrawableRes val icon: Int, val badge: String? = null, val onClick: () -> Unit)
 
 /**
  * The side menu behind the main screen's menu button. It slides in from the *end* - the side the

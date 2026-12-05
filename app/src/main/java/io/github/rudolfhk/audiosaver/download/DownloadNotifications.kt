@@ -160,7 +160,7 @@ internal class DownloadNotifications(private val context: Context) {
 
     fun batchResult(state: BatchState) {
         if (state.savedCount == 0 && state.failedCount == 0) return // cancelled before anything happened
-        val summary = context.getString(R.string.batch_summary, state.savedCount, state.failedCount)
+        val summary: String = context.getString(R.string.batch_summary, state.savedCount, state.failedCount)
         notify(
             RESULT_ID,
             base()

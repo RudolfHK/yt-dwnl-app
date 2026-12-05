@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<!-- PluralsCandidate is ignored where English needs no plural form: "1 selected", "1 saved",
+     "1 changed" read right for any number, and the song cap and connection count are never 1. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Media Keep</string>
     <string name="share_target_label">Save audio or video</string>
 
@@ -69,20 +71,20 @@
     <string name="whole_collection">Whole %1$s</string>
     <string name="just_this_song">Just this song</string>
     <string name="loading_collection">Loading %1$s…</string>
-    <string name="selected_count">%1$d of %2$d selected</string>
+    <string name="selected_count" tools:ignore="PluralsCandidate">%1$d of %2$d selected</string>
     <string name="select_all">Select all</string>
     <string name="select_none">Select none</string>
     <string name="not_downloadable">not downloadable</string>
     <string name="load_more">Load more</string>
-    <string name="list_capped">Showing the first %1$d songs</string>
-    <string name="download_selected">Download %1$d selected</string>
-    <string name="download_selected_with_video">Download %1$d selected · audio + video</string>
-    <string name="download_selected_video">Download %1$d selected · video only</string>
+    <string name="list_capped" tools:ignore="PluralsCandidate">Showing the first %1$d songs</string>
+    <string name="download_selected" tools:ignore="PluralsCandidate">Download %1$d selected</string>
+    <string name="download_selected_with_video" tools:ignore="PluralsCandidate">Download %1$d selected · audio + video</string>
+    <string name="download_selected_video" tools:ignore="PluralsCandidate">Download %1$d selected · video only</string>
     <string name="collections_video_hint">Every ticked song is also saved as a video (MP4). A whole mix can take a lot of storage and data.</string>
     <string name="cancel_all">Cancel all</string>
     <string name="batch_progress">Song %1$d of %2$d</string>
-    <string name="batch_summary">%1$d saved · %2$d failed</string>
-    <string name="batch_summary_full">%1$d saved · %2$d failed · %3$d cancelled</string>
+    <string name="batch_summary" tools:ignore="PluralsCandidate">%1$d saved · %2$d failed</string>
+    <string name="batch_summary_full" tools:ignore="PluralsCandidate">%1$d saved · %2$d failed · %3$d cancelled</string>
     <string name="retry_failed">Retry failed (%1$d)</string>
     <string name="back_to_list">Back to the list</string>
     <string name="status_queued">waiting</string>
@@ -98,7 +100,7 @@
     <string name="menu_button">Menu</string>
     <string name="about_menu">About</string>
     <string name="drawer_tagline">Songs and videos from YouTube links</string>
-    <string name="drawer_settings_changed">%1$d changed</string>
+    <string name="drawer_settings_changed" tools:ignore="PluralsCandidate">%1$d changed</string>
     <string name="help_title">Help</string>
     <string name="about_version">Version %1$s · built %2$s</string>
     <string name="about_tagline">Paste or share a YouTube link and keep the song, the video or both. Audio goes to your Music folder, videos to Movies. No account, no server in between.</string>
@@ -155,7 +157,7 @@
 
     <!-- Only new songs -->
     <string name="saved_before">saved before</string>
-    <string name="saved_before_count">%1$d already saved, not ticked</string>
+    <string name="saved_before_count" tools:ignore="PluralsCandidate">%1$d already saved, not ticked</string>
 
     <!-- Update card -->
     <string name="update_title">Update available</string>
@@ -222,7 +224,7 @@
     <string name="duplicate_download_again">Download again</string>
     <string name="already_downloaded">Already downloaded · %1$s · %2$s</string>
     <string name="notification_failed">Download failed</string>
-    <string name="notification_connections">%1$d connections</string>
+    <string name="notification_connections" tools:ignore="PluralsCandidate">%1$d connections</string>
     <string name="notification_failed_title">Download failed: %1$s</string>
     <string name="failure_what_to_do">What to do:</string>
     <string name="technical_details_show">Technical details</string>

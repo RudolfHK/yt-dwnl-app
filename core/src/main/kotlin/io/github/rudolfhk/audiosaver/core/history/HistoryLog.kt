@@ -60,10 +60,7 @@ class HistoryLog(private val file: File, private val maxEntries: Int = 1000) {
     fun savedEntries(videoId: String): List<HistoryEntry> =
         _entries.value.filter { it.videoId == videoId && it.savedFiles.isNotEmpty() }
 
-    /** The newest download that saved something, per video - for "already downloaded" labels in lists. */
-    fun latestSavedByVideo(): Map<String, HistoryEntry> = latestSaved(_entries.value)
-
-        /** Every video with a saved audio file in the history, for "only new songs". */
+    /** Every video with a saved audio file in the history, for "only new songs". */
     fun savedAudioIds(): Set<String> =
         _entries.value.filter { it.audio?.saved != null }.mapTo(HashSet()) { it.videoId }
 

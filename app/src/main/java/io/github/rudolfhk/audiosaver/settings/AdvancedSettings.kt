@@ -1,6 +1,7 @@
 package io.github.rudolfhk.audiosaver.settings
 
 import android.content.Context
+import androidx.core.content.edit
 import io.github.rudolfhk.audiosaver.core.audio.TimeRange
 import io.github.rudolfhk.audiosaver.core.pipeline.AudioFormat
 import io.github.rudolfhk.audiosaver.core.pipeline.Processing
@@ -65,18 +66,18 @@ class AdvancedSettings(context: Context) {
     fun update(change: (Settings) -> Settings) {
         val next = change(_settings.value)
         _settings.value = next
-        prefs.edit()
-            .putString(K_FORMAT, next.audioFormat.name)
-            .putBoolean(K_COVER, next.coverArt)
-            .putBoolean(K_TITLES, next.smartTitles)
-            .putBoolean(K_GAIN, next.replayGain)
-            .putBoolean(K_SILENCE, next.trimSilence)
-            .putBoolean(K_TRIM, next.manualTrim)
-            .putBoolean(K_REVIEW, next.reviewTags)
-            .putBoolean(K_ONLY_NEW, next.onlyNewSongs)
-            .putBoolean(K_PARALLEL, next.parallelChunks)
-            .putBoolean(K_UPDATES, next.updateCheck)
-            .apply()
+        prefs.edit {
+            putString(K_FORMAT, next.audioFormat.name)
+            putBoolean(K_COVER, next.coverArt)
+            putBoolean(K_TITLES, next.smartTitles)
+            putBoolean(K_GAIN, next.replayGain)
+            putBoolean(K_SILENCE, next.trimSilence)
+            putBoolean(K_TRIM, next.manualTrim)
+            putBoolean(K_REVIEW, next.reviewTags)
+            putBoolean(K_ONLY_NEW, next.onlyNewSongs)
+            putBoolean(K_PARALLEL, next.parallelChunks)
+            putBoolean(K_UPDATES, next.updateCheck)
+        }
     }
 
     fun reset() = update { Settings() }
@@ -89,10 +90,11 @@ class AdvancedSettings(context: Context) {
     private fun migrate() {
         val from = prefs.getInt(K_SCHEMA, 1)
         if (from >= SCHEMA) return
-        val editor = prefs.edit()
-        val stored = prefs.getString(K_FORMAT, null)
-        if (stored == AudioFormat.MP3.name || (from < 2 && stored == AudioFormat.M4A.name)) editor.remove(K_FORMAT)
-        editor.putInt(K_SCHEMA, SCHEMA).apply()
+        val stored: String? = prefs.getString(K_FORMAT, null)
+        prefs.edit {
+            if (stored == AudioFormat.MP3.name || (from < 2 && stored == AudioFormat.M4A.name)) remove(K_FORMAT)
+            putInt(K_SCHEMA, SCHEMA)
+        }
     }
 
     private fun read() = Settings(

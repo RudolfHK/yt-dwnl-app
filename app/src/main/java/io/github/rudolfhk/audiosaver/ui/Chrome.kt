@@ -48,7 +48,7 @@ import io.github.rudolfhk.audiosaver.engine.newpipe.NewPipeExtractionEngine
 const val GITHUB_URL = "https://github.com/RudolfHK/yt-dwnl-app"
 
 /** A labelled action in a [ScreenTopBar]: a real button, so it's obvious it can be tapped. */
-class TopBarAction(val label: String, @DrawableRes val icon: Int, val onClick: () -> Unit)
+class TopBarAction(val label: String, @param:DrawableRes val icon: Int, val onClick: () -> Unit)
 
 /**
  * Header of the secondary screens (History, Advanced settings): back as an arrow icon button on
@@ -79,7 +79,7 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)?, action: TopBarAction? = n
                 }
             }
         },
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
     )
 }
 

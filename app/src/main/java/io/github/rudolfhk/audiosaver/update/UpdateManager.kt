@@ -1,10 +1,12 @@
 package io.github.rudolfhk.audiosaver.update
 
 import android.content.Context
+import androidx.core.content.edit
 import io.github.rudolfhk.audiosaver.core.update.BuildInfo
 import io.github.rudolfhk.audiosaver.core.update.Release
 import io.github.rudolfhk.audiosaver.core.update.UpdateChecker
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,7 +14,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import java.time.Instant
 
 /**
  * Runs the update check at most once a day (when enabled) and remembers the last answer, so the
@@ -50,7 +51,7 @@ class UpdateManager(
                 throw e
             } catch (e: Exception) {
                 // Offline or GitHub unhappy: keep the last answer and try again in an hour or so.
-                prefs.edit().putLong(K_LAST, now - UpdateChecker.INTERVAL_MS + RETRY_MS).apply()
+                prefs.edit { putLong(K_LAST, now - UpdateChecker.INTERVAL_MS + RETRY_MS) }
             } finally {
                 running = false
             }
@@ -60,21 +61,21 @@ class UpdateManager(
     fun dismiss(status: UpdateStatus) {
         val key = keyOf(status)
         _dismissedKey.value = key
-        prefs.edit().putString(K_DISMISSED, key).apply()
+        prefs.edit { putString(K_DISMISSED, key) }
     }
 
     /** When the user turns the check off, forget what it found. */
     fun clear() {
         _status.value = null
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
     }
 
     private fun save(status: UpdateStatus, now: Long) {
-        prefs.edit().apply {
+        prefs.edit {
             putLong(K_LAST, now)
             put("app", status.appUpdate)
             put("extractor", status.newerExtractor)
-        }.apply()
+        }
     }
 
     private fun android.content.SharedPreferences.Editor.put(prefix: String, release: Release?) {

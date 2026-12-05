@@ -38,7 +38,12 @@ name in `build.yml`.
 
 ## Building
 
-- **Android Studio** (a version supporting AGP 9.2): open the project folder, let it sync, run the `app` configuration.
+- **Android Studio** Panda 4 / Quail 1 or newer (AGP 9.2, compileSdk 37): open the project folder, let it sync, run
+  the `app` configuration. Install *Android 17 (API 37) SDK Platform* in the SDK Manager if Studio asks.
+  If the editor shows hundreds of red "Unresolved reference" errors and marks most of the code "never used", the
+  sync didn't finish (usually an older Studio or the missing API 37 platform), not a problem in the code: update,
+  then *File → Sync Project with Gradle Files* (and, if needed, *File → Invalidate Caches → Restart*).
+  A healthy project has no lint warnings (`./gradlew :app:lintDebug`) and no compiler warnings.
 - **Command line:** `./gradlew :app:assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`
 - **CI:** every push runs `.github/workflows/build.yml`: unit tests, lint and the debug APK (attached to the run as
   the `audiosaver-debug-apk` artifact, so you can install without building locally), plus **instrumented tests on

@@ -279,7 +279,7 @@ class ProcessingPipelineTest {
         val measured = downloading.filter { it.bytesPerSecond != null }
         assertTrue(measured.isNotEmpty(), "no speed reported: $downloading")
         assertTrue(measured.all { it.bytesPerSecond!! in 20_000L..80_000L }, measured.map { it.bytesPerSecond }.toString())
-        assertTrue(measured.any { it.secondsLeft != null && it.secondsLeft!! <= 2 }, measured.map { it.secondsLeft }.toString())
+        assertTrue(measured.any { it.secondsLeft != null && it.secondsLeft <= 2 }, measured.map { it.secondsLeft }.toString())
     }
 
     @Test fun `a mix with audio and video saves both files for every song`() {
@@ -350,7 +350,7 @@ class ProcessingPipelineTest {
         assertEquals(listOf("h264", "aac", "mjpeg"), FfmpegTools.probe(mp4, "stream=codec_name"), "video with AAC sound and the cover")
         // The video's cover keeps the thumbnail's 16:9 shape; the song's is square.
         assertEquals(listOf("1280", "720"), FfmpegTools.probe(mp4, "stream=width,height").takeLast(2), "video cover")
-        assertEquals(listOf("720", "720"), FfmpegTools.probe(File(out, done.saved!!.displayName), "stream=width,height").takeLast(2), "song cover")
+        assertEquals(listOf("720", "720"), FfmpegTools.probe(File(out, done.saved.displayName), "stream=width,height").takeLast(2), "song cover")
         assertTrue(requested.containsAll(listOf("/opus", "/m4a", "/video")), "$requested")
         val downloading = states.filterIsInstance<DownloadState.Downloading>()
         val total = listOf("a.webm", "a.m4a", "v.mp4").sumOf { File(fixtures, it).length() }

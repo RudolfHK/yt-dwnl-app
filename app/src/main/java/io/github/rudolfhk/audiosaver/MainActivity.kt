@@ -3,60 +3,60 @@ package io.github.rudolfhk.audiosaver
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.launch
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.ui.Modifier
-import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
-import io.github.rudolfhk.audiosaver.ui.SettingsScreen
-import io.github.rudolfhk.audiosaver.ui.TWO_PANE_MIN_WIDTH
-import io.github.rudolfhk.audiosaver.ui.AboutDialog
-import io.github.rudolfhk.audiosaver.ui.AppDrawer
-import io.github.rudolfhk.audiosaver.ui.DuplicateDialog
-import io.github.rudolfhk.audiosaver.ui.GITHUB_URL
-import io.github.rudolfhk.audiosaver.ui.HelpDialog
-import io.github.rudolfhk.audiosaver.ui.MenuEntry
-import io.github.rudolfhk.audiosaver.ui.TagReviewDialog
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
 import io.github.rudolfhk.audiosaver.core.link.VideoId
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
+import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
+import io.github.rudolfhk.audiosaver.ui.AboutDialog
+import io.github.rudolfhk.audiosaver.ui.AppDrawer
 import io.github.rudolfhk.audiosaver.ui.AudioSaverTheme
+import io.github.rudolfhk.audiosaver.ui.DuplicateDialog
 import io.github.rudolfhk.audiosaver.ui.FileActions
 import io.github.rudolfhk.audiosaver.ui.FormatPreferences
+import io.github.rudolfhk.audiosaver.ui.GITHUB_URL
+import io.github.rudolfhk.audiosaver.ui.HelpDialog
 import io.github.rudolfhk.audiosaver.ui.HistoryActions
 import io.github.rudolfhk.audiosaver.ui.HistoryScreen
 import io.github.rudolfhk.audiosaver.ui.MainActions
 import io.github.rudolfhk.audiosaver.ui.MainScreen
 import io.github.rudolfhk.audiosaver.ui.MainUiState
 import io.github.rudolfhk.audiosaver.ui.MainViewModel
+import io.github.rudolfhk.audiosaver.ui.MenuEntry
+import io.github.rudolfhk.audiosaver.ui.SettingsScreen
+import io.github.rudolfhk.audiosaver.ui.TWO_PANE_MIN_WIDTH
+import io.github.rudolfhk.audiosaver.ui.TagReviewDialog
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openUrl(url: String) {
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, url, Toast.LENGTH_LONG).show()
         }

@@ -126,7 +126,6 @@ interface MainActions {
     fun onTrimStart(text: String) = Unit
     fun onTrimEnd(text: String) = Unit
     fun onOpenUpdate(url: String) = Unit
-    fun onOpenUrl(url: String) = onOpenUpdate(url)
     fun onDismissUpdate(status: UpdateStatus) = Unit
 }
 

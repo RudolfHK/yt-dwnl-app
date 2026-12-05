@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import io.github.rudolfhk.audiosaver.core.pipeline.ImageCropper
 import io.github.rudolfhk.audiosaver.core.tag.CoverArt
 import io.github.rudolfhk.audiosaver.core.tag.CoverGeometry
@@ -37,7 +39,7 @@ class BitmapCoverCropper : ImageCropper {
     }
 
     private fun render(source: Bitmap, from: Rect, width: Int, height: Int): CoverArt? {
-        val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val target = createBitmap(width, height)
         try {
             Canvas(target).drawBitmap(source, from, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
             val out = ByteArrayOutputStream()
@@ -53,7 +55,7 @@ class BitmapCoverCropper : ImageCropper {
         val step = maxOf(1, bitmap.width / 32)
         var x = 0
         while (x < bitmap.width) {
-            val c = bitmap.getPixel(x, y)
+            val c = bitmap[x, y]
             val r = c shr 16 and 0xFF
             val g = c shr 8 and 0xFF
             val b = c and 0xFF

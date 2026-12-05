@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.core.net.toUri
 import io.github.rudolfhk.audiosaver.R
+import io.github.rudolfhk.audiosaver.core.download.TransferFormat
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
 import java.util.Locale
 
@@ -61,17 +62,17 @@ internal fun formatBytes(bytes: Long): String = when {
 }
 
 /** "1.8 MB/s · 12 s left", or just one of them, or null while there's nothing to say yet. */
-internal fun transferText(context: android.content.Context, bytesPerSecond: Long?, secondsLeft: Long?): String? =
+internal fun transferText(context: Context, bytesPerSecond: Long?, secondsLeft: Long?): String? =
     listOfNotNull(
-        bytesPerSecond?.takeIf { it > 0 }?.let(io.github.rudolfhk.audiosaver.core.download.TransferFormat::speed),
-        secondsLeft?.let { context.getString(io.github.rudolfhk.audiosaver.R.string.time_left, io.github.rudolfhk.audiosaver.core.download.TransferFormat.duration(it)) },
+        bytesPerSecond?.takeIf { it > 0 }?.let(TransferFormat::speed),
+        secondsLeft?.let { context.getString(R.string.time_left, TransferFormat.duration(it)) },
     ).joinToString(" · ").ifEmpty { null }
 
 /** Progress of a step after the download: "45% · 12 s left", or null if it can't measure itself. */
-internal fun stepProgressText(context: android.content.Context, fraction: Float?, secondsLeft: Long?): String? =
+internal fun stepProgressText(context: Context, fraction: Float?, secondsLeft: Long?): String? =
     fraction?.let { f ->
         listOfNotNull(
-            context.getString(io.github.rudolfhk.audiosaver.R.string.percent, (f * 100).toInt()),
+            context.getString(R.string.percent, (f * 100).toInt()),
             transferText(context, null, secondsLeft),
         ).joinToString(" · ")
     }
