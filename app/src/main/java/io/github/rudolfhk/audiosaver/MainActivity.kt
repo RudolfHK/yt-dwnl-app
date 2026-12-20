@@ -139,20 +139,24 @@ class MainActivity : ComponentActivity() {
         val entry = viewModel.pendingDelete ?: return@registerForActivityResult
         viewModel.pendingDelete = null
         if (result.resultCode == RESULT_OK) {
-            // Android 11+ has deleted them now; Android 10 allowed one file, so try again.
-            deleteWithFiles(entry)
+            // Android 11+ has deleted them now, Android 10 allowed one file. Either way, go again:
+            // files Android just deleted must not count as "gone already".
+            deleteWithFiles(entry, afterConsent = true)
         } else {
             Toast.makeText(this, R.string.history_delete_declined, Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun deleteWithFiles(entry: HistoryEntry) {
+    private fun deleteWithFiles(entry: HistoryEntry, afterConsent: Boolean = false) {
         lifecycleScope.launch {
             val uris = entry.savedFiles.map { it.uri.toUri() }
             when (val result = withContext(Dispatchers.IO) { MediaFiles.delete(contentResolver, uris) }) {
-                DeleteResult.Done -> {
+                is DeleteResult.Done -> {
                     viewModel.removeFromHistory(entry)
-                    Toast.makeText(this@MainActivity, R.string.history_deleted, Toast.LENGTH_SHORT).show()
+                    val gone = if (afterConsent) 0 else result.goneAlready
+                    val text = if (gone == 0) getString(R.string.history_deleted)
+                    else resources.getQuantityString(R.plurals.history_deleted_gone_already, gone, gone)
+                    Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
                 }
                 is DeleteResult.NeedsConsent -> {
                     viewModel.pendingDelete = entry

@@ -363,9 +363,11 @@ single audio downloads. *Clear* (with confirmation) empties the list; files stay
 - **Tap a saved entry to play it** (*Play* and *Open folder* stay on the card).
 - **Remove** (bin icon) asks first. The entry goes from the list, and with *Also delete the files from the phone*
   ticked, its saved files are deleted too (unticked by default). Files the app saved itself go without a question.
-  Files Android no longer counts as the app's (e.g. after a reinstall) need the user's OK: Android 11+ asks once for
-  all of them (`MediaStore.createDeleteRequest`), Android 10 asks per file (`RecoverableSecurityException`). A file
-  that is gone already counts as deleted. Declining deletes nothing and keeps the entry.
+  A file Android still shows to the app but no longer counts as the app's needs the user's OK: Android 11+ asks once
+  for all of them (`MediaStore.createDeleteRequest`), Android 10 asks per file (`RecoverableSecurityException`).
+  Declining deletes nothing and keeps the entry. A file Android doesn't show to the app any more (deleted in another
+  app) counts as gone already: MediaStore answers with a plain `SecurityException` for such rows, so there is no
+  system prompt, and the message says "Deleted. 1 file was gone already."
 
 - Not recorded: downloads you cancelled, and batch songs a cancelled batch never reached. Batch songs skipped
   because YouTube started rate-limiting *are* recorded as failed ("Not attempted: …") — those are the ones to retry.
@@ -500,7 +502,7 @@ through Compose's profile. The whole profile grew from 10,030 to 11,832 rules.
 | `AudioProcessingOnDeviceTest` (7, **Android emulator, API 29 + 35, in CI**) | MediaCodec decodes AAC and Opus (rate, channels, length); loudness and silence through MediaCodec match ffmpeg; Bitmap cover crop skips letterbox bars (square for songs, 16:9 for videos); Android reads covers from M4A and MP3 (`getEmbeddedPicture`), Opus tags, MediaExtractor/MediaPlayer accept the Opus/MP3/cut M4A; MediaStore keeps `.opus` / `.mp3` names |
 | `TransferRateTest` (6) | nothing before a second of data, follows speed changes within the window, smooths bursts, no estimate when stalled or the size is unknown, absurd estimates hidden, restart resets; "1.8 MB/s" / "3 min 05 s" formatting |
 | `SubtitleOnDeviceTest` (1, **Android emulator, API 29 + 35, in CI**) | where Android lets the app put a `.srt`: `Movies/MediaKeep` next to the videos on API 35, `Download/MediaKeep` on API 29 (Android 10 refuses non-media files in Movies/); the bytes read back unchanged |
-| `DeleteOnDeviceTest` (2, **Android emulator, API 29 + 35, in CI**) | "delete the files too": the app's own audio and video files are deleted without a question and are gone from MediaStore; a file deleted earlier counts as deleted |
+| `DeleteOnDeviceTest` (3, **Android emulator, API 29 + 35, in CI**) | "delete the files too": the app's own audio and video files are deleted without a question and are gone from MediaStore. A file deleted earlier in another app is counted as "gone already" (no system prompt, no error) and doesn't stop the others |
 | `PipelineOnDeviceTest` (4, **Android emulator, API 29 + 35, in CI**) | the whole pipeline on Android (MediaCodec, Bitmap cropper, MediaStore; YouTube replaced by an interceptor serving fixtures with Range support), each saved file read back through its `content://` URI with `MediaMetadataRetriever` and `MediaPlayer`: MP3 (default) with tags and cover; **M4A as a regular file** (no `moof`, `moov` first, right duration, cover); Opus; audio + video |
 | `FailureExplainerTest` (6) | every reason has a title/explanation/action and agrees on retrying; real messages (NewPipe, OkHttp, Android, own) map to the specific story: no internet vs timeout vs secure connection vs interrupted, HTTP 403/404/5xx, merge failure, early end, background time limit, full storage, permission |
 | `ConnectionReportTest` (3) | gain = parallel speed / measured single-connection speed; live and result texts, "no faster" below 1.15× |
@@ -620,8 +622,8 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     the release year; a tag editor shows the label and the copyright line.
 29. **History search and delete.** Type part of a title or artist (without accents): only matching entries stay, the
     counts follow. Tap an entry: it plays. Bin icon → *Remove*: the entry goes, the file stays. Again with *Also delete
-    the file from the phone*: the file is gone from the music app. After reinstalling the app, deleting an old file
-    shows Android's own "Allow Media Keep to delete?" question.
+    the file from the phone*: the file is gone from the music app. Delete a saved file in a file manager first, then
+    remove its entry with *Also delete*: no Android question, the message says "Deleted. 1 file was gone already."
 30. **Bug report.** Make a download fail (airplane mode), open *Technical details* → *Copy for a bug report*, paste it
     in a note: versions, Android, device, reason, message and the video link, no IP address.
 31. **Side menu.** ☰ → ✕ closes the menu. From History or Settings, ☰ → *Download* goes back to the main screen;

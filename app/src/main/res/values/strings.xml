@@ -68,6 +68,10 @@
     <string name="history_remove_confirm">Remove</string>
     <string name="history_delete_confirm">Delete</string>
     <string name="history_deleted">Deleted from the phone and the history.</string>
+    <plurals name="history_deleted_gone_already">
+        <item quantity="one">Deleted. %d file was gone already.</item>
+        <item quantity="other">Deleted. %d files were gone already.</item>
+    </plurals>
     <string name="history_delete_declined">Nothing was deleted.</string>
     <string name="history_delete_failed">Couldn\'t delete: %1$s</string>
     <string name="history_privacy">The history is stored only on this phone (newest 1000 downloads) and never leaves it.</string>

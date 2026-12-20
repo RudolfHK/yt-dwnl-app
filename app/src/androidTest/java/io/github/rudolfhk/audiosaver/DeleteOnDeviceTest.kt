@@ -42,15 +42,24 @@ class DeleteOnDeviceTest {
         val audio = save("Media Keep delete test.m4a", "audio/mp4", MediaKind.AUDIO)
         val video = save("Media Keep delete test.mp4", "video/mp4", MediaKind.VIDEO)
         val result = MediaFiles.delete(resolver, listOf(audio, video))
-        assertEquals(DeleteResult.Done, result)
+        assertEquals(DeleteResult.Done(goneAlready = 0), result)
         assertEquals(false, exists(audio))
         assertEquals(false, exists(video))
         assertNull(runCatching { resolver.openFileDescriptor(audio, "r") }.getOrNull())
     }
 
+    /** Deleted in another app first: no system question, no error, just counted. */
     @Test fun aFileThatIsGoneAlreadyCountsAsDeleted() {
         val audio = save("Media Keep gone test.m4a", "audio/mp4", MediaKind.AUDIO)
         resolver.delete(audio, null, null)
-        assertEquals(DeleteResult.Done, MediaFiles.delete(resolver, listOf(audio)))
+        assertEquals(DeleteResult.Done(goneAlready = 1), MediaFiles.delete(resolver, listOf(audio)))
+    }
+
+    @Test fun aGoneFileDoesNotStopTheOthers() {
+        val gone = save("Media Keep gone first.m4a", "audio/mp4", MediaKind.AUDIO)
+        resolver.delete(gone, null, null)
+        val video = save("Media Keep still here.mp4", "video/mp4", MediaKind.VIDEO)
+        assertEquals(DeleteResult.Done(goneAlready = 1), MediaFiles.delete(resolver, listOf(gone, video)))
+        assertEquals(false, exists(video))
     }
 }
