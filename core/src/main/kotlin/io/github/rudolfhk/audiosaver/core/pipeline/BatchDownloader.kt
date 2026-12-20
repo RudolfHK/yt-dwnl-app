@@ -61,7 +61,13 @@ sealed interface ItemStatus {
      * [saved] is the song's main file: the audio when audio was asked for, else the video. With
      * both, [video] says how the video went - a failed video doesn't cost the saved audio.
      */
-    data class Saved(val saved: SavedAudio, val warning: String?, val video: VideoResult? = null) : ItemStatus
+    data class Saved(
+        val saved: SavedAudio,
+        val warning: String?,
+        val video: VideoResult? = null,
+        /** The .srt and .lrc saved along with it. */
+        val sideFiles: List<SavedAudio> = emptyList(),
+    ) : ItemStatus
     data class Failed(val reason: FailureReason, val detail: String) : ItemStatus
     data object Cancelled : ItemStatus
 }
@@ -161,7 +167,7 @@ class BatchDownloader(
                 val videoProblem = (video as? VideoResult.Failed)?.let { "Video failed: ${it.reason.userTitle}. ${it.detail}" }
                 val warning = listOfNotNull(state.taggingWarning, (video as? VideoResult.Saved)?.warning, videoProblem)
                     .joinToString("\n").ifEmpty { null }
-                ItemStatus.Saved(main, warning, video)
+                ItemStatus.Saved(main, warning, video, state.sideFiles)
             }
         }
         is DownloadState.Failed -> ItemStatus.Failed(state.reason, state.detail)

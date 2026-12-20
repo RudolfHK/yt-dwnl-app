@@ -9,7 +9,7 @@ saved where, and what failed and why, in plain words. It is searchable, plays a 
 files from the phone. New links can be added while a download runs: they wait in a **queue**. Sharing a video from
 the YouTube app opens a **small sheet** over it: pick audio or video, tap Download, keep watching. Optional **advanced
 settings** (side menu) add Opus or MP3 output, cutting intros and silence, loudness tags, cover art, smarter titles,
-editing tags before saving, subtitles next to videos, "only new songs" for playlists, parallel downloads and an
+editing tags before saving, subtitles next to videos and synced lyrics next to songs (both optional), "only new songs" for playlists, parallel downloads and an
 update check.
 No library, no accounts, no in-app playback, no browsing.
 
@@ -85,7 +85,7 @@ core/            Pure Kotlin/JVM, no Android. Unit-tested on the JVM.
                  emits DownloadState; AudioFinisher: the format/cut/loudness step; Processing: the options
                  BatchDownloader: runs the selected songs through that pipeline one by one;
                  WorkQueue: what runs now and the single links waiting behind it
-  subtitle/      SubtitleChooser (which caption track) + SubtitleConverter (YouTube srv1 or WebVTT -> SRT)
+  subtitle/      SubtitleChooser (which caption track) + SubtitleConverter (YouTube srv1 or WebVTT -> SRT or LRC)
   history/       HistoryLog (JSON lines) + HistoryRecorder
   update/        UpdateChecker: latest app / NewPipeExtractor release from api.github.com
 engine-newpipe/  The ONLY module that imports NewPipeExtractor (pure JVM)
@@ -311,11 +311,18 @@ runs). After the tap the sheet closes and the progress is in the notification. A
 - With *Edit tags before saving* on, the notification says "Tap to check the tags" and opens the app with the dialog.
 - *Quick save when sharing* (Advanced settings, on by default) turns the sheet off: sharing then opens the app as before.
 
-## Subtitles
+## Subtitles and lyrics
 
-*Save subtitles* (Advanced settings, off by default) saves the captions of every downloaded video as a `.srt` file with
-the video's name, e.g. `Artist - Title.mp4` and `Artist - Title.de.srt`. Video players (VLC, MX Player, Kodi, most TVs)
-then show them by themselves.
+Two switches in the *Subtitles and lyrics* card of Advanced settings, **both off by default** (new installs and
+*Reset*):
+
+- *Subtitles for videos* saves the captions of every downloaded video as a `.srt` file with the video's name, e.g.
+  `Artist - Title.mp4` and `Artist - Title.de.srt`. Video players (VLC, MX Player, Kodi, most TVs) then show them by
+  themselves.
+- *Lyrics for music* saves the same captions as synced lyrics next to every downloaded song: `Artist - Title.opus`
+  gets `Artist - Title.lrc`, in the same folder (album songs in the album folder). Music players that read `.lrc`
+  files (Poweramp, Musicolet, Retro Music and others) show the lines in time with the song. For songs, captions are
+  often the lyrics, sometimes only speech recognition.
 
 - **Which track:** captions written by people beat YouTube's speech recognition. Among those, the phone's languages
   come first (in the order of the system settings, "de-AT" also takes "de"), then English, then the video's own
@@ -324,12 +331,19 @@ then show them by themselves.
   twice) are decoded, inline styling is dropped, the repeated lines of YouTube's "roll-up" captions are removed, and
   overlapping cues are cut so players never show two at once. Written as UTF-8 with a byte order mark, which older
   TVs need for accents and other scripts.
-- **Where:** next to the video in `Movies/MediaKeep` on **Android 11 and newer**. **Android 10** doesn't let an app
-  without storage permission put a non-media file there ("allowed directories are Download, Documents"), so there
-  the `.srt` goes to `Download/MediaKeep`. Both were checked on real Android systems in CI (`SubtitleOnDeviceTest`,
-  API 29 and 35, December 2026), and the result card says where the file went.
-- Best effort: a video without captions, or a caption download that fails, never costs the video. The result card
-  says why no `.srt` was saved.
+- **LRC:** `[ti:]` and `[ar:]` from the tags, then one `[mm:ss.xx]` line per caption (wrapped lines joined). In
+  breaks of 1.5 s or more an empty timed line clears the lyrics. Sound labels like `[Music]` or `(Applause)` and the
+  ♪ around lines are left out. When the song was cut (*Cut start and end* or *Trim silence*), the timings move with
+  the cut and lines outside it are dropped. With both switches on, the captions are downloaded only once.
+- **Where:** on **Android 11 and newer** next to the video in `Movies/MediaKeep` and next to the song in
+  `Music/MediaKeep` (MediaStore takes `application/x-subrip` and `application/lrc` there through the Files
+  collection). **Android 10** doesn't let an app without storage permission put a non-media file there ("allowed
+  directories are Download, Documents"), so there both go to `Download/MediaKeep`. Checked on real Android systems
+  in CI (`SubtitleOnDeviceTest`, API 29 and 35), and the result card says where each file went.
+- Best effort: a video without captions, or a caption download that fails, never costs the video or the song. The
+  result card says why no `.srt` or `.lrc` was saved ("No lyrics. This video has no subtitles.").
+- The history keeps the `.srt` and `.lrc` with their download, so *Also delete the files from the phone* deletes
+  them too.
 
 ## Tags from "Topic" uploads
 
@@ -408,7 +422,8 @@ and in the history.
 | **Cover art** | on | Largest thumbnail, letterbox bars of 4:3 thumbnails skipped. Songs get the centre square (JPEG ≤720 px) in M4A (`covr`), Opus (`METADATA_BLOCK_PICTURE`) and MP3 (`APIC`); the MP4 gets the whole 16:9 picture (≤1280 px wide). A failed thumbnail only costs the cover. |
 | **Smart titles** | on | "Artist - Song (Official Video) [HD]" → artist *Artist*, title *Song*; removes official video/audio/lyric video/visualizer/HD/4K/remastered noise, keeps meaningful brackets (*feat.*, *Remix*, *Live*, *Acoustic*); recognises –, —, ~ and quoted titles; leaves "- Topic" channels alone (their titles are already clean). |
 | **Edit tags before saving** | off | Single links: a dialog with title, artist and album appears as soon as the video is resolved, while the download continues. *Save* writes those tags (and file name); *Cancel download* cancels and leaves nothing behind. The notification says "Tap to check the tags", which opens the dialog (also after a quick save from the share sheet). |
-| **Save subtitles** | off | Videos only: the best caption track as `<video name>.<language>.srt` next to the MP4 (Android 10: in `Download/MediaKeep`). See *Subtitles*. |
+| **Subtitles for videos** | off | Videos only: the best caption track as `<video name>.<language>.srt` next to the MP4 (Android 10: in `Download/MediaKeep`). See *Subtitles and lyrics*. |
+| **Lyrics for music** | off | Songs only: the best caption track as synced lyrics, `<song name>.lrc` next to the song (Android 10: in `Download/MediaKeep`). See *Subtitles and lyrics*. |
 | **Quick save when sharing** | on | Sharing a video link opens the small sheet over the other app. Off: sharing opens the whole app with the link filled in. |
 | **Only new songs** | on | Re-opening a mix/album/playlist ticks only songs the history hasn't saved as audio yet; the others are marked "saved before" and can still be ticked. |
 | **Parallel chunk downloads** | off | **Shows what it gains:** while the video downloads, "Parallel download: 3 connections · ≈2.4× as fast as one connection", afterwards a summary on the result card ("Downloaded over 3 connections at 6.1 MB/s · ≈2.7× …", or "no faster than one connection on this network", or why it wasn't used: file too small, server sends whole files only, YouTube allowed only one connection); the notification says "3 connections". The single-connection speed is *measured*: the first chunk is always fetched alone and timed from a quarter of the way in (so connection set-up doesn't make one connection look slow); the parallel phase's average is compared with it. Parallel chunks go over **HTTP/1.1 on purpose** — over HTTP/2, which YouTube's servers speak, OkHttp would multiplex the "parallel" requests onto *one* connection (it did until December 2026; a test against an HTTP/2 server now checks they're separate). Big video files are fetched over up to 3 connections (2 MB chunks into their place in the file). The first chunk always goes alone, to settle the request style; on HTTP 429 the download drops back to one connection instead of failing; a host that ignores Range falls back to the normal download. |
@@ -443,7 +458,7 @@ and in the history.
   works, why some fail. *About*: version and build date, extraction engine and every library with version and
   licence, © year, licence, link to this repository, the full personal-use notice. The "Personal use only" notice
   on the main screen is a compact warning strip.
-- **Advanced settings** are grouped into cards (Audio format · Cut and loudness · Tags and cover art · Videos ·
+- **Advanced settings** are grouped into cards (Audio format · Cut and loudness · Tags and cover art · Subtitles and lyrics ·
   Mixes, albums and playlists · Downloads and updates), each with an icon and a one-line description. The format is a segmented
   choice with an explanation of the selected format right below it; every setting that differs from the
   defaults is tinted and marked *Changed*, and *Reset* only appears when something was changed.
@@ -484,8 +499,8 @@ through Compose's profile. The whole profile grew from 10,030 to 11,832 rules.
 | `DashMp4MuxerTest` (10, needs ffmpeg) | audio cut at frame boundaries (decoded duration, clean decode); YouTube-style DASH (relative offsets, `dash` brand, sidx) and absolute-offset fragments with other fps/timescales/sample rates; audio longer than video; DASH zero-length edit lists; verified with ffprobe/ffmpeg: h264+aac, duration, no decode errors, **decoded video and audio bit-identical to the inputs** (B-frame order included); structural checks: regular `ftyp/moov/mdat` layout, keyframe table for video, chunks interleaved, durations in `mvhd`/`tkhd` (ffmpeg would hide these); merged file taggable; swapped, non-fragmented, junk and truncated inputs rejected. Every check was confirmed to fail when the code it guards is broken. |
 | `VideoOnDeviceTest` (5, **Android emulator, API 29 + 35, in CI**) | merges YouTube-style fixtures *on the device* and reads the result like a phone: `MediaMetadataRetriever` (duration, video + audio, 320×240, title/artist), `MediaExtractor` (both tracks demux to the end, seeking lands near the target), `MediaPlayer.prepare`; saves through the real MediaStore sink into `Movies/MediaKeep` and reads it back from there; checks Android reads the audio file's title/artist/album/track tags |
 | `VideoQualityTest` (5) | tallest H.264 within the ceiling (never VP9/AV1), 60 fps preferred, smallest if all are taller, no H.264 → none |
-| `VideoPipelineTest` (12, needs ffmpeg) | subtitles saved next to the video with its name (people's captions in the phone language picked, SRT content, no temp files), no captions or a failing caption server never cost the video, captions only fetched when asked for; audio + merged, tagged, playable MP4; one progress bar over both, phase order; video HTTP failure keeps the audio; video only saves just the MP4; a failing video-only download is a real failure; no H.264 / not enough space / Opus-only audio reported without downloading the video; cancel mid-video leaves no temp or partial files |
-| `HistoryTest` (19) | search (case, accents, word order, file names, list names, video ids); one entry removed, on disk too;  what was saved before (newest first, failures left out, "MP3 + Video 720p") for the duplicate question and list labels; batch songs with video record both files (retry asks only for what failed); saved-audio lookup for "only new songs"; one entry per finished download however many progress updates; title/artist kept; partial (audio ✓ video ✗), video-only, failures before a title was known; cancelled not recorded; batch songs recorded once each, cancelled ones skipped, retry runs recorded again; survives restart (newest first); corrupt/half-written lines skipped; 1000-entry cap with compaction; clear; "already saved" ignores failures; unknown future reasons read back; retry asks only for what failed |
+| `VideoPipelineTest` (17, needs ffmpeg) | subtitles saved next to the video with its name (people's captions in the phone language picked, SRT content, no temp files), no captions or a failing caption server never cost the video, captions only fetched when asked for; lyrics saved as `<song name>.lrc` next to the song (LRC content, MIME, no temp files), album songs' lyrics in the album folder, lyric timings follow a cut start, no captions or a failing caption server never cost the song, subtitles plus lyrics fetch the captions once; audio + merged, tagged, playable MP4; one progress bar over both, phase order; video HTTP failure keeps the audio; video only saves just the MP4; a failing video-only download is a real failure; no H.264 / not enough space / Opus-only audio reported without downloading the video; cancel mid-video leaves no temp or partial files |
+| `HistoryTest` (20) | `.lrc` and `.srt` kept with single and batch entries (delete takes them, play and summary don't list them, old entries have none); search (case, accents, word order, file names, list names, video ids); one entry removed, on disk too;  what was saved before (newest first, failures left out, "MP3 + Video 720p") for the duplicate question and list labels; batch songs with video record both files (retry asks only for what failed); saved-audio lookup for "only new songs"; one entry per finished download however many progress updates; title/artist kept; partial (audio ✓ video ✗), video-only, failures before a title was known; cancelled not recorded; batch songs recorded once each, cancelled ones skipped, retry runs recorded again; survives restart (newest first); corrupt/half-written lines skipped; 1000-entry cap with compaction; clear; "already saved" ignores failures; unknown future reasons read back; retry asks only for what failed |
 | `BatchDownloaderTest` (7) | audio + video per song (a failed video keeps the song, video-only fails like any download); settings reach every song but manual cut and tag dialog don't; order, carries on after a failure, stops on rate-limiting without further requests, cancel keeps finished songs and cancels the rest, album track numbers/folder/tags, retry-failed keeps album context |
 | `TitleParserTest` (8) | "Artist - Song (Official Video) [HD]", multi-word artists ("Media Keep - Device Test"), meaningful brackets kept, quoted titles, "- Topic" channels, no separator → channel is the artist, never strips everything, noise words inside names left alone |
 | `AudioAnalyzerTest` (6, needs ffmpeg) | integrated loudness within 0.3 LU of ffmpeg `ebur128` (quiet tone, loud noise, mono, 44.1 kHz); ReplayGain relative to −18 LUFS and R128 to −23 in Q7.8; peak; leading/trailing silence found with a margin; nothing to trim and silent files; time ranges |
@@ -495,14 +510,15 @@ through Compose's profile. The whole profile grew from 10,030 to 11,832 rules.
 | `ProcessingPipelineTest` (15, needs ffmpeg) | parallel-chunk reports reach the progress and the saved video (and none without the option); end to end over HTTP: **M4A saved as a regular MP4** (no fragments, moov first, 7 s, audio sample-identical to YouTube's, tags + cover), an already-regular M4A kept (and a cut on it reported); speed and time left reported after a second of a throttled download; a mix with audio + video saves both for every song; a missing largest thumbnail falls back to the next (an invalid thumbnail URL no longer fails the download); cancelling the tag dialog stops a running download at once (not after it finished); Opus with smart title + cover + R128; MP3 with ReplayGain matching ffmpeg; silence trimming without re-encoding; Opus cut; edited tags written; cancelling the tag dialog saves nothing and leaves no temp files; fallbacks (no Opus stream, no decoder, thumbnail 404) never cost the song; smart titles/cover off; Opus audio + video downloads AAC for the MP4, one progress bar over three downloads, the MP4's cover 1280×720 while the song's is 720×720 |
 | `WorkQueueTest` (6) | order and queue positions, the same link refused while queued or running, remove/clear, lists start only when idle, Android's time limit drops what waits, 50 rounds of four threads adding while a runner takes work (nothing lost, nothing twice) |
 | `TopicDescriptionTest` (8) | "Provided to YouTube by" descriptions: title, several artists, album, label from the ℗ line (else the distributor), release date over ℗ year, impossible dates, credit lines never taken for the album, descriptions people wrote ignored, HTML descriptions; HTML to text (entities, `<br>`, links) |
-| `SubtitlesTest` (8) | track choice (people over speech recognition, phone language exact then base, English, then the first), srv1 with double escaping, overlaps and empty or self-closing cues, WebVTT with header, notes, cue settings, inline tags and hours, YouTube roll-up repeats removed, SRT output, cues without a duration |
+| `SubtitlesTest` (11) | track choice (people over speech recognition, phone language exact then base, English, then the first), srv1 with double escaping, overlaps and empty or self-closing cues, WebVTT with header, notes, cue settings, inline tags and hours, YouTube roll-up repeats removed, SRT output, cues without a duration; LRC output (header without brackets, wrapped lines joined, blank line in breaks, over an hour), sound labels and ♪ left out, cut shifts and drops cues |
 | `BugReportTest` (4) | the report's lines in order, no video line without a video, `ip=` and IPv4 addresses hidden, very long messages cut |
 | `TimeCodesTest` (3) | `m:ss` / `h:mm:ss` / seconds / fractions, invalid input, ranges |
 | `UpdateCheckerTest` (8) | nothing newer, newer extractor than the pinned commit date, release on the pinned day isn't newer, newer app wins the hint, prereleases ignored, HTTP errors/garbage throw, version comparison, once a day |
 | `AudioProcessingOnDeviceTest` (7, **Android emulator, API 29 + 35, in CI**) | MediaCodec decodes AAC and Opus (rate, channels, length); loudness and silence through MediaCodec match ffmpeg; Bitmap cover crop skips letterbox bars (square for songs, 16:9 for videos); Android reads covers from M4A and MP3 (`getEmbeddedPicture`), Opus tags, MediaExtractor/MediaPlayer accept the Opus/MP3/cut M4A; MediaStore keeps `.opus` / `.mp3` names |
 | `TransferRateTest` (6) | nothing before a second of data, follows speed changes within the window, smooths bursts, no estimate when stalled or the size is unknown, absurd estimates hidden, restart resets; "1.8 MB/s" / "3 min 05 s" formatting |
-| `SubtitleOnDeviceTest` (1, **Android emulator, API 29 + 35, in CI**) | where Android lets the app put a `.srt`: `Movies/MediaKeep` next to the videos on API 35, `Download/MediaKeep` on API 29 (Android 10 refuses non-media files in Movies/); the bytes read back unchanged |
-| `DeleteOnDeviceTest` (3, **Android emulator, API 29 + 35, in CI**) | "delete the files too": the app's own audio and video files are deleted without a question and are gone from MediaStore. A file deleted earlier in another app is counted as "gone already" (no system prompt, no error) and doesn't stop the others |
+| `SubtitleOnDeviceTest` (2, **Android emulator, API 29 + 35, in CI**) | where Android lets the app put a `.srt` and a `.lrc`: `Movies/MediaKeep` next to the videos and `Music/MediaKeep/<album>` next to the songs on API 35, `Download/MediaKeep` on API 29 (Android 10 refuses non-media files in Movies/ and Music/); the bytes read back unchanged |
+| `SettingsOnDeviceTest` (3, **Android emulator, API 29 + 35, in CI**) | *Subtitles for videos* and *Lyrics for music* are off on a new install (no caption languages asked for), lyrics turned on survive a restart and *Reset* turns them off again, an earlier *Save subtitles* choice is kept |
+| `DeleteOnDeviceTest` (3, **Android emulator, API 29 + 35, in CI**) | "delete the files too": the app's own audio, video, `.lrc` and `.srt` files are deleted without a question and are gone from MediaStore. A file deleted earlier in another app is counted as "gone already" (no system prompt, no error) and doesn't stop the others |
 | `PipelineOnDeviceTest` (4, **Android emulator, API 29 + 35, in CI**) | the whole pipeline on Android (MediaCodec, Bitmap cropper, MediaStore; YouTube replaced by an interceptor serving fixtures with Range support), each saved file read back through its `content://` URI with `MediaMetadataRetriever` and `MediaPlayer`: MP3 (default) with tags and cover; **M4A as a regular file** (no `moof`, `moov` first, right duration, cover); Opus; audio + video |
 | `FailureExplainerTest` (6) | every reason has a title/explanation/action and agrees on retrying; real messages (NewPipe, OkHttp, Android, own) map to the specific story: no internet vs timeout vs secure connection vs interrupted, HTTP 403/404/5xx, merge failure, early end, background time limit, full storage, permission |
 | `ConnectionReportTest` (3) | gain = parallel speed / measured single-connection speed; live and result texts, "no faster" below 1.15× |
@@ -615,9 +631,12 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     (*Share* while a mix plays, or a playlist): the full app opens with the list. Turn off *Quick save when sharing*:
     sharing opens the app. With *Edit tags before saving* on, the notification says "Tap to check the tags"; tapping
     it opens the dialog.
-27. **Subtitles.** Turn on *Save subtitles*, download the video of a song with captions: `Artist - Title.<lang>.srt`
-    appears next to the MP4 (Android 10: in `Download/MediaKeep`), VLC shows the captions. A video without captions
-    says "This video has no subtitles." and still saves the MP4.
+27. **Subtitles and lyrics.** On a fresh install both switches are off and nothing but the MP4 or song is saved. Turn
+    on *Subtitles for videos*, download the video of a song with captions: `Artist - Title.<lang>.srt` appears next
+    to the MP4 (Android 10: in `Download/MediaKeep`), VLC shows the captions. A video without captions says "This
+    video has no subtitles." and still saves the MP4. Turn on *Lyrics for music*, download the same song as audio:
+    `Artist - Title.lrc` appears next to it in `Music/MediaKeep`, and a music player that reads `.lrc` files shows
+    the lines in time. Remove the entry in History with *Also delete the files*: the `.lrc` goes too.
 28. **Topic tags.** Download a song from an "Artist - Topic" channel (YouTube Music): the music app shows the album and
     the release year; a tag editor shows the label and the copyright line.
 29. **History search and delete.** Type part of a title or artist (without accents): only matching entries stay, the
@@ -646,7 +665,10 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
 - One download at a time, by design: further single links wait in the queue, and a list starts only when nothing
   runs. A batch or the queue doesn't survive the app process being killed; saved songs stay, the rest can be added
   again.
-- Subtitles: one track per video, as SRT (no styling). Deleting a video from the history doesn't delete its `.srt`.
+- Subtitles and lyrics: one caption track per video, as SRT or LRC (no styling). On Android 10 they land in
+  `Download/MediaKeep`, where players don't find them by themselves. Lyrics are only as good as the video's captions,
+  and they are not embedded in the audio file. Files saved before this version aren't linked to their history entry,
+  so deleting such an entry leaves its `.srt` behind.
 - Mixes are generated by YouTube per request, so the song list can differ between two loads of the same link, and
   they're endless: the app stops at 200 songs. Personalised "My Mix" contents need sign-in; without it YouTube returns
   a generic mix for the seed song.

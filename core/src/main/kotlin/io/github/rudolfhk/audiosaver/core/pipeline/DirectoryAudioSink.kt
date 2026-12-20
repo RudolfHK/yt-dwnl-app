@@ -15,7 +15,7 @@ class DirectoryAudioSink(private val directory: File) : AudioSink {
         subfolder: String?,
         kind: MediaKind,
     ): SavedAudio = withContext(Dispatchers.IO) {
-        val base = if (kind == MediaKind.AUDIO) directory else File(directory, "video")
+        val base = if (kind == MediaKind.AUDIO || kind == MediaKind.LYRICS) directory else File(directory, "video")
         val dir = subfolder?.let { File(base, it) } ?: base
         dir.mkdirs()
         val target = uniqueTarget(dir, displayName)

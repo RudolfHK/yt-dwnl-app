@@ -33,6 +33,8 @@ data class Processing(
     val parallelChunks: Boolean = false,
     /** Save the video's captions as a .srt next to the MP4 (only when a video is saved). */
     val subtitles: Boolean = false,
+    /** Save the captions as synced lyrics (.lrc) next to the song (only when audio is saved). */
+    val lyrics: Boolean = false,
     /** Which captions to prefer, best first ("de-DE", "en"); see SubtitleChooser. */
     val subtitleLanguages: List<String> = emptyList(),
 ) {

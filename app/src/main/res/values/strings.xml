@@ -83,6 +83,7 @@
     <string name="video_saved_title">Video saved (%1$dp)</string>
     <string name="retry_video">Retry video</string>
     <string name="subtitles_saved">Subtitles: %1$s in %2$s</string>
+    <string name="lyrics_saved">Lyrics: %1$s in %2$s</string>
     <string name="retry_unlikely">Retrying is unlikely to help.</string>
     <string name="notification_video_done">%1$dp video in %2$s</string>
     <string name="notification_video_failed">video failed: %1$s</string>
@@ -227,10 +228,12 @@
     <string name="settings_section_downloads_sub">Sharing, speed and staying up to date</string>
     <string name="settings_quick_share">Quick save when sharing</string>
     <string name="settings_quick_share_hint">Sharing a video from YouTube opens a small sheet: pick audio or video, tap Download, keep watching. Mixes and playlists open the app.</string>
-    <string name="settings_section_video">Videos</string>
-    <string name="settings_section_video_sub">Extras for saved MP4 files</string>
-    <string name="settings_subtitles">Save subtitles</string>
-    <string name="settings_subtitles_hint">Saves the captions as a .srt file next to the video, so players show them. Prefers captions written by people, in your phone\'s language, then English. Android 10 keeps them in Download/MediaKeep.</string>
+    <string name="settings_section_subtitles">Subtitles and lyrics</string>
+    <string name="settings_section_subtitles_sub">From the video\'s captions. Written ones first, in your phone\'s language, then English.</string>
+    <string name="settings_subtitles">Subtitles for videos</string>
+    <string name="settings_subtitles_hint">Saves a .srt next to the video, so players show the subtitles. Android 10 keeps it in Download/MediaKeep.</string>
+    <string name="settings_lyrics">Lyrics for music</string>
+    <string name="settings_lyrics_hint">Saves a .lrc next to the song, so music players show the lyrics in time. Android 10 keeps it in Download/MediaKeep.</string>
     <string name="settings_parallel">Parallel chunk downloads</string>
     <string name="settings_parallel_hint">Downloads big video files over up to 3 connections at once. The progress shows how many are in use and how much faster it is. Falls back to one connection if YouTube limits it.</string>
     <string name="settings_updates">Check for updates</string>

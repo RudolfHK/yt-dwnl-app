@@ -1,5 +1,6 @@
 package io.github.rudolfhk.audiosaver.core.pipeline
 
+import io.github.rudolfhk.audiosaver.core.audio.TimeRange
 import io.github.rudolfhk.audiosaver.core.download.ConnectionReport
 import io.github.rudolfhk.audiosaver.core.download.DownloadProgressListener
 import io.github.rudolfhk.audiosaver.core.download.HttpAudioDownloader
@@ -11,8 +12,10 @@ import io.github.rudolfhk.audiosaver.core.engine.FailureReason
 import io.github.rudolfhk.audiosaver.core.engine.ResolvedAudio
 import io.github.rudolfhk.audiosaver.core.engine.VideoStreamSource
 import io.github.rudolfhk.audiosaver.core.link.VideoId
+import io.github.rudolfhk.audiosaver.core.subtitle.Cue
 import io.github.rudolfhk.audiosaver.core.subtitle.SubtitleChooser
 import io.github.rudolfhk.audiosaver.core.subtitle.SubtitleConverter
+import io.github.rudolfhk.audiosaver.core.subtitle.SubtitleTrack
 import io.github.rudolfhk.audiosaver.core.tag.CoverArt
 import io.github.rudolfhk.audiosaver.core.tag.CoverGeometry
 import io.github.rudolfhk.audiosaver.core.tag.Mp4Tagger
@@ -40,6 +43,9 @@ enum class MediaKind {
 
     /** A .srt that belongs next to a video. */
     SUBTITLE,
+
+    /** A .lrc (synced lyrics) that belongs next to a song, in the song's folder. */
+    LYRICS,
 }
 
 /** Where finished files go. On Android this is MediaStore (Music/ or Movies/); in tests a plain directory. */
@@ -175,7 +181,19 @@ sealed interface DownloadState {
      * [saved] is the audio file (null when only the video was requested);
      * [video] is null when no video was requested.
      */
-    data class Done(val videoId: VideoId, val saved: SavedAudio?, val taggingWarning: String?, val video: VideoResult? = null) : DownloadState
+    data class Done(
+        val videoId: VideoId,
+        val saved: SavedAudio?,
+        val taggingWarning: String?,
+        val video: VideoResult? = null,
+        /** The .lrc saved next to the song, when lyrics were asked for and found. */
+        val lyrics: SavedAudio? = null,
+        /** Why no .lrc was saved although lyrics were asked for. */
+        val lyricsNote: String? = null,
+    ) : DownloadState {
+        /** The .srt and .lrc saved along with the main files. */
+        val sideFiles: List<SavedAudio> get() = listOfNotNull(lyrics, (video as? VideoResult.Saved)?.subtitles)
+    }
     data class Failed(val videoId: VideoId, val reason: FailureReason, val detail: String) : DownloadState
     data class Cancelled(val videoId: VideoId) : DownloadState
 
@@ -282,15 +300,26 @@ class AudioDownloadPipeline(
                 val coverWarning = covers?.warning
 
                 var saved: SavedAudio? = null
+                var lyrics: SavedAudio? = null
+                var lyricsNote: String? = null
                 var warnings: List<String> = listOfNotNull(coverWarning)
+                // Captions are fetched at most once, also when the video and the song both want them.
+                val captions = CaptionLoader(audio, processing.subtitleLanguages)
                 if (options.saveAudio) {
                     val finished = finisher.finish(raw, fileSource.container, metadata, processing, audio.durationSeconds?.times(1000)) { p ->
                         onState(DownloadState.Processing(videoId, metadata.title, p.step, p.fraction, p.secondsLeft))
                     }
                     onState(DownloadState.Saving(videoId, metadata.title))
                     val fileName = FileNames.forTrack(metadata.artist, metadata.title, finished.extension, context.trackNumber)
-                    saved = saveVerified(finished.file, fileName, finished.mimeType, finished.metadata, context.subfolder?.let(FileNames::forFolder), MediaKind.AUDIO)
+                    val subfolder = context.subfolder?.let(FileNames::forFolder)
+                    val song = saveVerified(finished.file, fileName, finished.mimeType, finished.metadata, subfolder, MediaKind.AUDIO)
+                    saved = song
                     warnings = warnings + finished.warnings
+                    if (processing.lyrics) {
+                        val (file, note) = saveLyrics(videoId, song, captions.get(), finished.cut, finished.metadata, subfolder)
+                        lyrics = file
+                        lyricsNote = note
+                    }
                 }
 
                 val video = videoStream
@@ -323,7 +352,7 @@ class AudioDownloadPipeline(
                         // Videos get the thumbnail in its own 16:9 shape, songs the square.
                         val savedVideo = saveVideo(metadata.copy(replayGain = null, cover = covers?.picture ?: metadata.cover), video, audioForVideo, rawVideo, merged, taggedVideo)
                             .copy(connections = connectionReport)
-                        if (processing.subtitles) withSubtitles(savedVideo, audio, processing.subtitleLanguages, metadata) else savedVideo
+                        if (processing.subtitles) withSubtitles(videoId, savedVideo, captions.get(), metadata) else savedVideo
                     } catch (e: Exception) {
                         if (e is CancellationException || !currentCoroutineContext().isActive) throw e
                         // The audio is already saved: report the video's own failure next to it.
@@ -335,7 +364,7 @@ class AudioDownloadPipeline(
                 }
                 val result = videoResult
                 if (!options.saveAudio && result is VideoResult.Failed) throw AudioSaveException(result.reason, result.detail)
-                onState(DownloadState.Done(videoId, saved, warnings.joinToString("\n").ifEmpty { null }, result))
+                onState(DownloadState.Done(videoId, saved, warnings.joinToString("\n").ifEmpty { null }, result, lyrics, lyricsNote))
             }
         } catch (e: Exception) {
             // Blocking I/O aborted by cancellation surfaces as an IOException, not a CancellationException.
@@ -467,28 +496,77 @@ class AudioDownloadPipeline(
         return saved
     }
 
+    /** The captions chosen for this video, or why there are none. */
+    private sealed interface Captions {
+        class Found(val track: SubtitleTrack, val cues: List<Cue>) : Captions
+        /** [failed]: there are captions, but loading them went wrong. */
+        class Missing(val reason: String, val failed: Boolean = false) : Captions
+    }
+
+    /** Fetches and parses the best caption track on first use and keeps the answer. */
+    private inner class CaptionLoader(private val audio: ResolvedAudio, private val languages: List<String>) {
+        private var result: Captions? = null
+
+        suspend fun get(): Captions = result ?: load().also { result = it }
+
+        private suspend fun load(): Captions {
+            val track = SubtitleChooser.choose(audio.subtitles, languages)
+                ?: return Captions.Missing("This video has no subtitles.")
+            return try {
+                val text = downloader.fetchBytes(track.url, maxBytes = MAX_SUBTITLE_BYTES).toString(Charsets.UTF_8)
+                val cues = withContext(Dispatchers.Default) { SubtitleConverter.parse(text, track.format) }
+                if (cues.isEmpty()) Captions.Missing("YouTube sent the ${track.languageCode} subtitles without any text.") else Captions.Found(track, cues)
+            } catch (e: Exception) {
+                if (e is CancellationException || !currentCoroutineContext().isActive) throw e
+                Captions.Missing((e as? AudioSaveException)?.detail ?: "${e::class.java.simpleName}: ${e.message}", failed = true)
+            }
+        }
+    }
+
     /**
      * Saves the best caption track as "<video name>.<language>.srt" next to the video, so players
      * pick it up. Best effort: a missing or broken caption never costs the saved video.
      */
-    private suspend fun withSubtitles(video: VideoResult.Saved, audio: ResolvedAudio, languages: List<String>, metadata: TrackMetadata): VideoResult.Saved {
-        val track = SubtitleChooser.choose(audio.subtitles, languages)
-            ?: return video.copy(subtitleNote = "This video has no subtitles.")
+    private suspend fun withSubtitles(videoId: VideoId, video: VideoResult.Saved, captions: Captions, metadata: TrackMetadata): VideoResult.Saved {
+        val found = when (captions) {
+            is Captions.Missing -> return video.copy(subtitleNote = if (captions.failed) "Subtitles not saved: ${captions.reason}" else captions.reason)
+            is Captions.Found -> captions
+        }
         return try {
-            val text = downloader.fetchBytes(track.url, maxBytes = MAX_SUBTITLE_BYTES).toString(Charsets.UTF_8)
-            val cues = withContext(Dispatchers.Default) { SubtitleConverter.parse(text, track.format) }
-            if (cues.isEmpty()) return video.copy(subtitleNote = "YouTube sent the ${track.languageCode} subtitles without any text.")
-            val file = File(workDir, "${audio.videoId}.srt")
+            val file = File(workDir, "$videoId.srt")
             withContext(Dispatchers.IO) {
                 // With a byte order mark: TVs and older players then read accents and other scripts right.
-                file.writeBytes(UTF8_BOM + SubtitleConverter.toSrt(cues).toByteArray(Charsets.UTF_8))
+                file.writeBytes(UTF8_BOM + SubtitleConverter.toSrt(found.cues).toByteArray(Charsets.UTF_8))
             }
-            val language = track.languageCode.filter { it.isLetterOrDigit() || it == '-' }.ifEmpty { "und" }
+            val language = found.track.languageCode.filter { it.isLetterOrDigit() || it == '-' }.ifEmpty { "und" }
             val name = video.saved.displayName.substringBeforeLast('.') + ".$language.srt"
             video.copy(subtitles = saveVerified(file, name, SRT_MIME, metadata, null, MediaKind.SUBTITLE))
         } catch (e: Exception) {
             if (e is CancellationException || !currentCoroutineContext().isActive) throw e
             video.copy(subtitleNote = "Subtitles not saved: " + ((e as? AudioSaveException)?.detail ?: "${e::class.java.simpleName}: ${e.message}"))
+        }
+    }
+
+    /**
+     * Saves the captions as "<song name>.lrc" in the song's folder: music players show synced
+     * lyrics from a .lrc with exactly the song's name. Timings follow the cut the song got (manual
+     * trim or trimmed silence). Best effort, like subtitles: it never costs the song.
+     */
+    private suspend fun saveLyrics(videoId: VideoId, song: SavedAudio, captions: Captions, cut: TimeRange, metadata: TrackMetadata, subfolder: String?): Pair<SavedAudio?, String?> {
+        val found = when (captions) {
+            is Captions.Missing -> return null to if (captions.failed) "Lyrics not saved: ${captions.reason}" else "No lyrics. ${captions.reason}"
+            is Captions.Found -> captions
+        }
+        val text = SubtitleConverter.toLrc(SubtitleConverter.cut(found.cues, cut), metadata.title, metadata.artist)
+        if (text.lines().none { LRC_LINE.matches(it) }) return null to "No lyrics. The subtitles have no words in this part of the song."
+        return try {
+            val file = File(workDir, "$videoId.lrc")
+            withContext(Dispatchers.IO) { file.writeText(text, Charsets.UTF_8) }
+            val name = song.displayName.substringBeforeLast('.') + ".lrc"
+            saveVerified(file, name, LRC_MIME, metadata, subfolder, MediaKind.LYRICS) to null
+        } catch (e: Exception) {
+            if (e is CancellationException || !currentCoroutineContext().isActive) throw e
+            null to "Lyrics not saved: " + ((e as? AudioSaveException)?.detail ?: "${e::class.java.simpleName}: ${e.message}")
         }
     }
 
@@ -531,6 +609,9 @@ class AudioDownloadPipeline(
     companion object {
         const val VIDEO_MIME = "video/mp4"
         const val SRT_MIME = "application/x-subrip"
+        /** What MediaStore knows .lrc files as (Android 11+ keeps them next to songs). */
+        const val LRC_MIME = "application/lrc"
+        private val LRC_LINE = Regex("""^\[\d{2,}:\d{2}\.\d{2}].+""")
         private const val MAX_SUBTITLE_BYTES = 4 * 1024 * 1024
         private val UTF8_BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
         private const val COVER_SIZE = 720

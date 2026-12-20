@@ -54,6 +54,7 @@ import io.github.rudolfhk.audiosaver.core.engine.FailureReason
 import io.github.rudolfhk.audiosaver.core.history.FileOutcome
 import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
 import io.github.rudolfhk.audiosaver.core.history.HistoryStatus
+import io.github.rudolfhk.audiosaver.core.history.allFiles
 import io.github.rudolfhk.audiosaver.core.history.savedFiles
 import io.github.rudolfhk.audiosaver.core.history.search
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
@@ -231,7 +232,7 @@ private fun HistoryRow(entry: HistoryEntry, actions: HistoryActions, onDelete: (
 /** "Remove from the history?", with the choice to delete the saved files from the phone too. */
 @Composable
 private fun DeleteEntryDialog(entry: HistoryEntry, onConfirm: (withFiles: Boolean) -> Unit, onDismiss: () -> Unit) {
-    val files = entry.savedFiles
+    val files = entry.allFiles
     var withFiles by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,

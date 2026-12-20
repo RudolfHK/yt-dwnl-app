@@ -24,8 +24,10 @@ data class Settings(
     val onlyNewSongs: Boolean = true,
     val parallelChunks: Boolean = false,
     val updateCheck: Boolean = true,
-    /** Saves a .srt next to each downloaded video. */
+    /** Saves a .srt next to each downloaded video. Off by default. */
     val subtitles: Boolean = false,
+    /** Saves the captions as synced lyrics (.lrc) next to each downloaded song. Off by default. */
+    val lyrics: Boolean = false,
     /** Sharing a link opens the small "save" sheet instead of the whole app. */
     val quickShare: Boolean = true,
 ) {
@@ -37,7 +39,7 @@ data class Settings(
                 audioFormat != d.audioFormat, coverArt != d.coverArt, smartTitles != d.smartTitles,
                 replayGain != d.replayGain, trimSilence != d.trimSilence, manualTrim != d.manualTrim,
                 reviewTags != d.reviewTags, onlyNewSongs != d.onlyNewSongs, parallelChunks != d.parallelChunks,
-                updateCheck != d.updateCheck, subtitles != d.subtitles, quickShare != d.quickShare,
+                updateCheck != d.updateCheck, subtitles != d.subtitles, lyrics != d.lyrics, quickShare != d.quickShare,
             ).count { it }
         }
 
@@ -52,19 +54,23 @@ data class Settings(
         reviewTags = reviewTags,
         parallelChunks = parallelChunks,
         subtitles = subtitles,
-        subtitleLanguages = if (subtitles) phoneLanguages() else emptyList(),
+        lyrics = lyrics,
+        subtitleLanguages = if (subtitles || lyrics) phoneLanguages() else emptyList(),
     )
 }
 
-/** The phone's languages, best first ("de-DE", "en-US"), for choosing a subtitle track. */
+/** The phone's languages, best first ("de-DE", "en-US"), for choosing a caption track. */
 private fun phoneLanguages(): List<String> {
     val locales = LocaleList.getDefault()
     return (0 until locales.size()).map { locales[it].toLanguageTag() }
 }
 
-/** Persists [Settings] in SharedPreferences and publishes changes. One instance per process. */
-class AdvancedSettings(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("advanced", Context.MODE_PRIVATE)
+/**
+ * Persists [Settings] in SharedPreferences and publishes changes. One instance per process.
+ * [fileName] is only changed by tests, so they never touch the user's settings.
+ */
+class AdvancedSettings(context: Context, fileName: String = "advanced") {
+    private val prefs = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
     private val defaults = Settings()
 
     init {
@@ -91,6 +97,7 @@ class AdvancedSettings(context: Context) {
             putBoolean(K_PARALLEL, next.parallelChunks)
             putBoolean(K_UPDATES, next.updateCheck)
             putBoolean(K_SUBTITLES, next.subtitles)
+            putBoolean(K_LYRICS, next.lyrics)
             putBoolean(K_QUICK_SHARE, next.quickShare)
         }
     }
@@ -125,6 +132,7 @@ class AdvancedSettings(context: Context) {
         parallelChunks = prefs.getBoolean(K_PARALLEL, defaults.parallelChunks),
         updateCheck = prefs.getBoolean(K_UPDATES, defaults.updateCheck),
         subtitles = prefs.getBoolean(K_SUBTITLES, defaults.subtitles),
+        lyrics = prefs.getBoolean(K_LYRICS, defaults.lyrics),
         quickShare = prefs.getBoolean(K_QUICK_SHARE, defaults.quickShare),
     )
 
@@ -140,6 +148,7 @@ class AdvancedSettings(context: Context) {
         const val K_PARALLEL = "parallel_chunks"
         const val K_UPDATES = "update_check"
         const val K_SUBTITLES = "subtitles"
+        const val K_LYRICS = "lyrics"
         const val K_QUICK_SHARE = "quick_share"
         const val K_SCHEMA = "schema"
         const val SCHEMA = 3

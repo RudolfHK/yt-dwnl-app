@@ -19,8 +19,8 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Saves into the shared Music collection (Music/MediaKeep, or Music/MediaKeep/<Album>) - or, for the
- * optional MP4 and its .srt, Movies/MediaKeep - via MediaStore - no storage permission
+ * Saves into the shared Music collection (Music/MediaKeep, or Music/MediaKeep/<Album>), with the
+ * song's .lrc, or, for the optional MP4 and its .srt, Movies/MediaKeep, via MediaStore. No storage permission
  * needed on API 29+. The entry is created with IS_PENDING=1 so other apps never see a half-written
  * file, and on any failure or cancel the entry is deleted again.
  */
@@ -38,7 +38,7 @@ class MediaStoreAudioSink(context: Context) : AudioSink {
     ): SavedAudio =
         withContext(Dispatchers.IO) {
             // subfolder is already sanitised by the pipeline (album names can contain anything)
-            val base = if (kind == MediaKind.AUDIO) RELATIVE_PATH else VIDEO_RELATIVE_PATH
+            val base = if (kind == MediaKind.AUDIO || kind == MediaKind.LYRICS) RELATIVE_PATH else VIDEO_RELATIVE_PATH
             val relativePath = subfolder?.let { "$base/$it" } ?: base
             val pending = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
@@ -50,7 +50,7 @@ class MediaStoreAudioSink(context: Context) : AudioSink {
                 MediaKind.AUDIO -> resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
                 // Videos go to the Video collection (Movies/), so galleries list them; still no permission needed.
                 MediaKind.VIDEO -> resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
-                MediaKind.SUBTITLE -> insertSubtitle(pending)
+                MediaKind.SUBTITLE, MediaKind.LYRICS -> insertSubtitle(pending)
             } ?: throw IOException("MediaStore refused to create \"$displayName\" in $relativePath")
             try {
                 copyInto(uri, file)
@@ -63,10 +63,11 @@ class MediaStoreAudioSink(context: Context) : AudioSink {
         }
 
     /**
-     * A .srt belongs next to its video (Movies/MediaKeep), where players look for it. Android 11+
-     * accepts it there through the Files collection. Android 10 only takes non-media files in
-     * Download/ and Documents/, so there it goes to Download/MediaKeep (both checked by
-     * SubtitleOnDeviceTest on API 29 and 35). A phone that refuses Movies/ gets the same fallback.
+     * A .srt belongs next to its video (Movies/MediaKeep), a .lrc next to its song (Music/MediaKeep),
+     * where players look for them. Android 11+ accepts both there through the Files collection.
+     * Android 10 only takes non-media files in Download/ and Documents/, so there they go to
+     * Download/MediaKeep (checked by SubtitleOnDeviceTest on API 29 and 35). A phone that refuses
+     * Movies/ or Music/ gets the same fallback.
      */
     private fun insertSubtitle(pending: ContentValues): Uri? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

@@ -73,6 +73,7 @@ class HistoryRecorder(private val clock: () -> Long = System::currentTimeMillis)
                 audio = audio,
                 video = video,
                 videoQuality = options.video?.name,
+                sideFiles = (item.status as? ItemStatus.Saved)?.sideFiles.orEmpty().map { SavedFile.of(it, null) },
             )
         }
     }
@@ -98,7 +99,7 @@ class HistoryRecorder(private val clock: () -> Long = System::currentTimeMillis)
         } else {
             null
         }
-        return entry(videoId, options, audio, video)
+        return entry(videoId, options, audio, video).copy(sideFiles = done.sideFiles.map { SavedFile.of(it, null) })
     }
 
     private fun failedEntry(videoId: VideoId, options: DownloadOptions, failed: DownloadState.Failed): HistoryEntry {

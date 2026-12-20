@@ -123,8 +123,10 @@ fun SettingsScreen(
                     }
                 }
                 item {
-                    SettingsCard(R.drawable.ic_subtitles, R.string.settings_section_video, R.string.settings_section_video_sub) {
+                    SettingsCard(R.drawable.ic_subtitles, R.string.settings_section_subtitles, R.string.settings_section_subtitles_sub) {
                         Toggle(R.string.settings_subtitles, R.string.settings_subtitles_hint, settings.subtitles, defaults.subtitles) { v -> onChange { it.copy(subtitles = v) } }
+                        Divider()
+                        Toggle(R.string.settings_lyrics, R.string.settings_lyrics_hint, settings.lyrics, defaults.lyrics) { v -> onChange { it.copy(lyrics = v) } }
                     }
                 }
                 item {

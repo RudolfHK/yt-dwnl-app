@@ -122,6 +122,25 @@ class HistoryTest {
         assertEquals("Blender - Big Buck Bunny.mp4", videoOnly.single().video?.saved?.name)
     }
 
+    @Test fun `lyrics and subtitles are kept with the entry, so deleting takes them too`() {
+        val lrc = SavedAudio("Blender - Big Buck Bunny.lrc", "Music/MediaKeep", "content://media/3", "application/lrc", 300)
+        val srt = SavedAudio("Blender - Big Buck Bunny.de.srt", "Movies/MediaKeep", "content://media/4", "application/x-subrip", 400)
+        val both = DownloadOptions(video = VideoQuality.P720)
+        val single = recorder.onSingleState(
+            id, both,
+            DownloadState.Done(id, audioFile, null, VideoResult.Saved(videoFile, 1280, 720, 30, null, subtitles = srt), lyrics = lrc),
+        )!!
+        assertEquals(listOf("Blender - Big Buck Bunny.m4a", "Blender - Big Buck Bunny.mp4"), single.savedFiles.map { it.name }, "play and summary: the main files")
+        assertEquals(
+            listOf("Blender - Big Buck Bunny.m4a", "Blender - Big Buck Bunny.mp4", "Blender - Big Buck Bunny.lrc", "Blender - Big Buck Bunny.de.srt"),
+            single.allFiles.map { it.name },
+        )
+        assertEquals("M4A + Video 720p", single.savedSummary)
+        val song = recorder.onBatchState(9, batch(ItemStatus.Saved(audioFile, null, sideFiles = listOf(lrc)), finished = true)).single()
+        assertEquals(listOf("content://media/1", "content://media/3"), song.allFiles.map { it.uri })
+        assertEquals(emptyList(), entry(1).sideFiles, "entries from older versions have none")
+    }
+
     @Test fun `each batch song is recorded once, when it finishes`() {
         val saved = ItemStatus.Saved(audioFile, null)
         val failed = ItemStatus.Failed(FailureReason.UNAVAILABLE, "Video unavailable")

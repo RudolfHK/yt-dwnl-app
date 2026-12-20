@@ -21,7 +21,8 @@ import java.io.File
  * The question behind "Save subtitles": does Android let an app without storage permission put a
  * .srt into Movies/MediaKeep, next to the video, where players look for it? Answered on real
  * systems in CI (Dec 2026): Android 11+ yes (API 35), Android 10 no (API 29: "allowed directories
- * are Download, Documents"), so there the sink uses Download/MediaKeep.
+ * are Download, Documents"), so there the sink uses Download/MediaKeep. The same question for a
+ * .lrc next to the songs in Music/MediaKeep ("Lyrics for music").
  */
 @RunWith(AndroidJUnit4::class)
 class SubtitleOnDeviceTest {
@@ -54,5 +55,24 @@ class SubtitleOnDeviceTest {
         assertEquals(srt.length(), result.sizeBytes)
         val back = context.contentResolver.openInputStream(Uri.parse(result.uri))!!.use { it.readBytes() }
         assertEquals(srt.readText(Charsets.UTF_8), back.toString(Charsets.UTF_8))
+    }
+
+    @Test fun lrcLandsNextToTheSongs() = runBlocking {
+        val lrc = File(work, "t.lrc").apply {
+            writeText(SubtitleConverter.toLrc(listOf(Cue(500, 2000, "Grüße ♪"), Cue(2000, 3000, "second")), "Subtitle Test", null), Charsets.UTF_8)
+        }
+        val result = MediaStoreAudioSink(context).save(
+            lrc, "Media Keep lyrics test.lrc", AudioDownloadPipeline.LRC_MIME, metadata, "Lyrics Album", MediaKind.LYRICS,
+        )
+        saved += Uri.parse(result.uri)
+        val expected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            MediaStoreAudioSink.RELATIVE_PATH + "/Lyrics Album"
+        } else {
+            MediaStoreAudioSink.SUBTITLE_FALLBACK_PATH
+        }
+        assertEquals("API ${Build.VERSION.SDK_INT}: where the .lrc landed", expected, result.location)
+        assertEquals("Media Keep lyrics test.lrc", result.displayName)
+        val back = context.contentResolver.openInputStream(Uri.parse(result.uri))!!.use { it.readBytes() }
+        assertEquals(lrc.readText(Charsets.UTF_8), back.toString(Charsets.UTF_8))
     }
 }

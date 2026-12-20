@@ -31,6 +31,8 @@ data class HistoryEntry(
     val video: FileOutcome? = null,
     /** The video quality that was asked for, so "Retry" can ask for the same again. */
     val videoQuality: String? = null,
+    /** Saved along with the audio or video: the .lrc next to the song, the .srt next to the video. */
+    val sideFiles: List<SavedFile> = emptyList(),
 ) {
     val status: HistoryStatus
         get() {
@@ -97,6 +99,9 @@ val SavedFile.typeLabel: String
 
 /** The files this download saved (audio first); empty when nothing was saved. */
 val HistoryEntry.savedFiles: List<SavedFile> get() = listOfNotNull(audio?.saved, video?.saved)
+
+/** [savedFiles] plus the .lrc and .srt that came with them: what "delete the files too" deletes. */
+val HistoryEntry.allFiles: List<SavedFile> get() = savedFiles + sideFiles
 
 /** "MP3 + Video 720p", or null when nothing was saved. */
 val HistoryEntry.savedSummary: String?

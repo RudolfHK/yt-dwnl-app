@@ -3,6 +3,7 @@ package io.github.rudolfhk.audiosaver
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.rudolfhk.audiosaver.core.pipeline.AudioDownloadPipeline
 import io.github.rudolfhk.audiosaver.core.pipeline.MediaKind
 import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
 import io.github.rudolfhk.audiosaver.download.MediaStoreAudioSink
@@ -16,7 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** "Delete the files too" in the history, on a real system: files the app saved go without a question. */
+/** "Delete the files too" in the history, on a real system: files the app saved go without a question, .lrc and .srt included. */
 @RunWith(AndroidJUnit4::class)
 class DeleteOnDeviceTest {
 
@@ -41,10 +42,12 @@ class DeleteOnDeviceTest {
     @Test fun ownFilesAreDeletedWithoutAQuestion() {
         val audio = save("Media Keep delete test.m4a", "audio/mp4", MediaKind.AUDIO)
         val video = save("Media Keep delete test.mp4", "video/mp4", MediaKind.VIDEO)
-        val result = MediaFiles.delete(resolver, listOf(audio, video))
+        // The .lrc and .srt live in the Files or Downloads collection, not with the media.
+        val lyrics = save("Media Keep delete test.lrc", AudioDownloadPipeline.LRC_MIME, MediaKind.LYRICS)
+        val subtitles = save("Media Keep delete test.en.srt", AudioDownloadPipeline.SRT_MIME, MediaKind.SUBTITLE)
+        val result = MediaFiles.delete(resolver, listOf(audio, video, lyrics, subtitles))
         assertEquals(DeleteResult.Done(goneAlready = 0), result)
-        assertEquals(false, exists(audio))
-        assertEquals(false, exists(video))
+        listOf(audio, video, lyrics, subtitles).forEach { assertEquals("$it still there", false, exists(it)) }
         assertNull(runCatching { resolver.openFileDescriptor(audio, "r") }.getOrNull())
     }
 

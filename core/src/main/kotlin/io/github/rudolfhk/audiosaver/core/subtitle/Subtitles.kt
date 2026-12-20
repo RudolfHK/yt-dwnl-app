@@ -1,5 +1,6 @@
 package io.github.rudolfhk.audiosaver.core.subtitle
 
+import io.github.rudolfhk.audiosaver.core.audio.TimeRange
 import io.github.rudolfhk.audiosaver.core.tag.HtmlText
 import java.util.Locale
 
@@ -141,4 +142,50 @@ object SubtitleConverter {
         val s = ms / 1000 % 60
         return "%02d:%02d:%02d,%03d".format(Locale.ROOT, h, m, s, ms % 1000)
     }
+
+    /**
+     * The cues as they play in a file cut to [range]: shifted so the cut's start is 0:00, cues
+     * outside it dropped, cues across an edge shortened.
+     */
+    fun cut(cues: List<Cue>, range: TimeRange): List<Cue> {
+        if (range.isWholeTrack) return cues
+        val end = range.endMs ?: Long.MAX_VALUE
+        return cues.filter { it.endMs > range.startMs && it.startMs < end }.map {
+            Cue(maxOf(it.startMs, range.startMs) - range.startMs, minOf(it.endMs, end) - range.startMs, it.text)
+        }
+    }
+
+    /** "[Music]", "(Applause)", "♪" alone: what captions show between the words of a song. */
+    private val SOUND_ONLY = Regex("""^[\[(].*[\])]$|^[♪♫♬\s]*$""")
+    private val NOTES = Regex("""^[♪♫♬\s]+|[♪♫♬\s]+$""")
+    /** "[Chorus] Text": players would read the label as an LRC tag. */
+    private val LEADING_LABEL = Regex("""^\[[^\]]*]\s*""")
+
+    /**
+     * LRC, the synced lyrics music players read: "[01:02.34]Text", one line per cue. A blank line
+     * clears the lyrics in longer breaks. [title] and [artist] go into the header. Sound labels
+     * like "[Music]" and the ♪ around lines are left out, they aren't lyrics.
+     */
+    fun toLrc(cues: List<Cue>, title: String?, artist: String?): String = buildString {
+        title?.let(::header)?.takeIf { it.isNotEmpty() }?.let { append("[ti:").append(it).append("]\n") }
+        artist?.let(::header)?.takeIf { it.isNotEmpty() }?.let { append("[ar:").append(it).append("]\n") }
+        val lines = cues.mapNotNull { cue ->
+            val text = cue.text.lines().map { NOTES.replace(it.trim(), "") }.filterNot { SOUND_ONLY.matches(it) }
+                .joinToString(" ").let { LEADING_LABEL.replace(it, "") }.trim()
+            if (text.isEmpty()) null else cue.copy(text = text)
+        }
+        lines.forEachIndexed { i, cue ->
+            append(lrcTime(cue.startMs)).append(cue.text).append('\n')
+            val next = lines.getOrNull(i + 1)?.startMs
+            if (next == null || next - cue.endMs >= LRC_BREAK_MS) append(lrcTime(cue.endMs)).append('\n')
+        }
+    }
+
+    /** No brackets or line breaks inside a header value, they would end it. */
+    private fun header(value: String) = value.replace(Regex("""[\[\]\s]+"""), " ").trim()
+
+    private fun lrcTime(ms: Long): String = "[%02d:%02d.%02d]".format(Locale.ROOT, ms / 60_000, ms / 1000 % 60, ms % 1000 / 10)
+
+    /** From this pause on, the last line disappears before the next one comes. */
+    private const val LRC_BREAK_MS = 1500L
 }

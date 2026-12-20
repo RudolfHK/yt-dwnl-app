@@ -36,7 +36,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
-import io.github.rudolfhk.audiosaver.core.history.savedFiles
+import io.github.rudolfhk.audiosaver.core.history.allFiles
 import io.github.rudolfhk.audiosaver.core.link.VideoId
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
 import io.github.rudolfhk.audiosaver.core.pipeline.WorkQueue
@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
 
     private fun deleteWithFiles(entry: HistoryEntry, afterConsent: Boolean = false) {
         lifecycleScope.launch {
-            val uris = entry.savedFiles.map { it.uri.toUri() }
+            val uris = entry.allFiles.map { it.uri.toUri() }
             when (val result = withContext(Dispatchers.IO) { MediaFiles.delete(contentResolver, uris) }) {
                 is DeleteResult.Done -> {
                     viewModel.removeFromHistory(entry)

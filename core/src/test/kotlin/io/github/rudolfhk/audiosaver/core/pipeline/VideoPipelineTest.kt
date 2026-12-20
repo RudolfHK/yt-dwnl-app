@@ -1,5 +1,6 @@
 package io.github.rudolfhk.audiosaver.core.pipeline
 
+import io.github.rudolfhk.audiosaver.core.audio.TimeRange
 import io.github.rudolfhk.audiosaver.core.download.HttpAudioDownloader
 import io.github.rudolfhk.audiosaver.core.engine.AudioContainer
 import io.github.rudolfhk.audiosaver.core.engine.AudioStreamSource
@@ -177,6 +178,69 @@ class VideoPipelineTest {
         assertNull(video.subtitles)
         assertNull(video.subtitleNote)
         assertFalse(requested.any { it.startsWith("/subs") })
+    }
+
+    private val withLyrics = DownloadOptions(processing = Processing(lyrics = true, subtitleLanguages = listOf("de-DE")))
+
+    @Test fun `lyrics are saved as an lrc with the song's name, in the song's folder`() {
+        run(engine(subtitles = listOf(subtitleTrack("en"), subtitleTrack("de"))), withLyrics)
+        val done = assertIs<DownloadState.Done>(states.last())
+        assertEquals("Blender - Big Buck Bunny.m4a", done.saved!!.displayName)
+        val lyrics = assertNotNull(done.lyrics, done.lyricsNote)
+        assertNull(done.lyricsNote)
+        assertEquals("Blender - Big Buck Bunny.lrc", lyrics.displayName, "players look for exactly the song's name")
+        assertEquals(out.path, lyrics.location, "next to the song, not in video/")
+        assertEquals(AudioDownloadPipeline.LRC_MIME, lyrics.mimeType)
+        assertEquals(
+            "[ti:Big Buck Bunny]\n[ar:Blender]\n[00:00.50]Hallo & willkommen\n[00:02.00]\n",
+            File(out, lyrics.displayName).readText(),
+        )
+        assertEquals(listOf(lyrics), done.sideFiles)
+        assertEquals(listOf("/audio", "/subs-de"), requested.distinct())
+        assertTrue(workLeftovers().isEmpty(), "temp files left: ${workLeftovers()}")
+    }
+
+    @Test fun `lyrics of an album song go into the album folder`() {
+        runBlocking {
+            pipeline(engine(subtitles = listOf(subtitleTrack("en")))).run(videoId, TrackContext(subfolder = "Big Album"), withLyrics) { states += it }
+        }
+        val done = assertIs<DownloadState.Done>(states.last())
+        assertEquals(File(out, "Big Album").path, done.saved!!.location)
+        assertEquals(done.saved!!.location, done.lyrics!!.location)
+        assertTrue(File(File(out, "Big Album"), "Blender - Big Buck Bunny.lrc").isFile)
+    }
+
+    @Test fun `lyrics follow a trimmed start`() {
+        val trimmed = withLyrics.copy(processing = withLyrics.processing.copy(trim = TimeRange(1000, 3000)))
+        run(engine(subtitles = listOf(subtitleTrack("de"))), trimmed)
+        val done = assertIs<DownloadState.Done>(states.last())
+        assertNull(done.taggingWarning, "the fixture can be cut")
+        assertEquals("[ti:Big Buck Bunny]\n[ar:Blender]\n[00:00.00]Hallo & willkommen\n[00:01.00]\n", File(out, done.lyrics!!.displayName).readText())
+    }
+
+    @Test fun `no captions or a failing caption server never cost the song`() {
+        run(engine(), withLyrics)
+        var done = assertIs<DownloadState.Done>(states.last())
+        assertNotNull(done.saved)
+        assertNull(done.lyrics)
+        assertEquals("No lyrics. This video has no subtitles.", done.lyricsNote)
+
+        subtitleStatus = 404
+        run(engine(subtitles = listOf(subtitleTrack("en"))), withLyrics)
+        done = assertIs<DownloadState.Done>(states.last())
+        assertNotNull(done.saved)
+        assertNull(done.lyrics)
+        assertTrue(done.lyricsNote!!.startsWith("Lyrics not saved: "), done.lyricsNote)
+    }
+
+    @Test fun `subtitles and lyrics together fetch the captions once`() {
+        val both = DownloadOptions(video = VideoQuality.BEST, processing = Processing(subtitles = true, lyrics = true))
+        run(engine(subtitles = listOf(subtitleTrack("en"))), both)
+        val done = assertIs<DownloadState.Done>(states.last())
+        val video = assertIs<VideoResult.Saved>(done.video)
+        assertEquals(listOf("Blender - Big Buck Bunny.lrc", "Blender - Big Buck Bunny.en.srt"), done.sideFiles.map { it.displayName })
+        assertEquals(video.subtitles, done.sideFiles.last())
+        assertEquals(1, requested.count { it.startsWith("/subs") })
     }
 
     @Test fun `audio and video are both saved, video merged, tagged and playable`() {

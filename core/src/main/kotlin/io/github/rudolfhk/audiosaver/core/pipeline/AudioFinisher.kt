@@ -28,6 +28,8 @@ internal data class FinishedAudio(
     val metadata: TrackMetadata,
     /** Things that didn't go as asked but didn't cost the song, shown next to the result. */
     val warnings: List<String>,
+    /** The part of the download this file holds: lyrics timings shift by its start. */
+    val cut: TimeRange = TimeRange.ALL,
 )
 
 /**
@@ -106,7 +108,7 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
                 try {
                     runInterruptible { Mp3Exporter.export(raw, counting(decoder!!, ProcessingStep.ENCODING_MP3, durationMs, onStep), out, md, range) }
                     currentCoroutineContext().ensureActive()
-                    FinishedAudio(out, "mp3", "audio/mpeg", md, warnings)
+                    FinishedAudio(out, "mp3", "audio/mpeg", md, warnings, range)
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive() // an interrupted cancel surfaces as an IOException
                     warnings += "MP3 encoding failed (${e.message}). Saved in YouTube's original format instead."
@@ -131,7 +133,7 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
             val out = File(workDir, raw.nameWithoutExtension + ".opus")
             return try {
                 runInterruptible { WebmOpusRemuxer.remux(raw, out, md, range) }
-                FinishedAudio(out, "opus", "audio/ogg", md, warnings)
+                FinishedAudio(out, "opus", "audio/ogg", md, warnings, range)
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive() // an interrupted cancel surfaces as an IOException
                 warnings += "Saved as WebM without embedded tags: ${e.message}"
@@ -141,10 +143,12 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
         // YouTube serves M4A as fragmented DASH, which many players can't play (or show 0:00):
         // always rewrite it as a regular M4A, cut to [range] if asked.
         var source = raw
+        var cut = TimeRange.ALL
         val regular = File(workDir, raw.nameWithoutExtension + ".regular.m4a")
         try {
             runInterruptible { DashMp4Muxer.trimAudio(raw, regular, range) }
             source = regular
+            cut = range
         } catch (e: NotFragmentedException) {
             // Already a regular MP4: fine as it is, but it can't be cut.
             if (!range.isWholeTrack) warnings += "Couldn't cut this file (${e.message}). Saved the whole track."
@@ -160,11 +164,11 @@ internal class AudioFinisher(private val toolkit: Toolkit, private val workDir: 
         val tagged = File(workDir, raw.nameWithoutExtension + ".tagged.m4a")
         return try {
             runInterruptible { Mp4Tagger.tag(source, tagged, md) }
-            FinishedAudio(tagged, "m4a", container.mimeType, md, warnings)
+            FinishedAudio(tagged, "m4a", container.mimeType, md, warnings, cut)
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive() // an interrupted cancel surfaces as an IOException
             warnings += "Saved without embedded tags: ${e.message}"
-            FinishedAudio(source, "m4a", container.mimeType, md, warnings)
+            FinishedAudio(source, "m4a", container.mimeType, md, warnings, cut)
         }
     }
 

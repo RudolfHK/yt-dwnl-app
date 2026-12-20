@@ -1,5 +1,6 @@
 package io.github.rudolfhk.audiosaver.core.subtitle
 
+import io.github.rudolfhk.audiosaver.core.audio.TimeRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -104,5 +105,50 @@ Line two</text>
     @Test fun `cues without a duration still show until the next one`() {
         val cues = SubtitleConverter.tidy(listOf(Cue(1000, 1000, "a"), Cue(1500, 1200, "b"), Cue(9000, 9000, "c")))
         assertEquals(listOf(Cue(1000, 1500, "a"), Cue(1500, 3500, "b"), Cue(9000, 11000, "c")), cues)
+    }
+
+    @Test fun `lrc output with header, one line per cue and a blank line in longer breaks`() {
+        val lrc = SubtitleConverter.toLrc(
+            listOf(
+                Cue(12_340, 15_000, "First line\nwraps here"),
+                Cue(15_000, 17_000, "Right after"),
+                Cue(61_005, 63_000, "After a break"),
+                Cue(3_723_004, 3_725_000, "Over an hour in"),
+            ),
+            title = "Song [Live]",
+            artist = "Artist",
+        )
+        assertEquals(
+            "[ti:Song Live]\n[ar:Artist]\n" +
+                "[00:12.34]First line wraps here\n" +
+                "[00:15.00]Right after\n[00:17.00]\n" +
+                "[01:01.00]After a break\n[01:03.00]\n" +
+                "[62:03.00]Over an hour in\n[62:05.00]\n",
+            lrc,
+        )
+    }
+
+    @Test fun `lrc leaves out sound labels and music notes, they are not lyrics`() {
+        val lrc = SubtitleConverter.toLrc(
+            listOf(
+                Cue(0, 1000, "[Music]"),
+                Cue(1000, 2000, "♪ Hold on ♪"),
+                Cue(2000, 3000, "[Chorus] We sing\n(Applause)"),
+                Cue(3000, 4000, "♪♪"),
+            ),
+            title = null,
+            artist = " ",
+        )
+        assertEquals("[00:01.00]Hold on\n[00:02.00]We sing\n[00:03.00]\n", lrc)
+    }
+
+    @Test fun `cut shifts the cues to the new start and drops what was cut off`() {
+        val cues = listOf(Cue(500, 2000, "a"), Cue(2500, 4000, "b"), Cue(9000, 9500, "c"))
+        assertEquals(cues, SubtitleConverter.cut(cues, TimeRange.ALL))
+        assertEquals(
+            listOf(Cue(0, 1000, "a"), Cue(1500, 3000, "b")),
+            SubtitleConverter.cut(cues, TimeRange(1000, 5000)),
+        )
+        assertEquals(listOf(Cue(0, 500, "c")), SubtitleConverter.cut(cues, TimeRange(9000)))
     }
 }

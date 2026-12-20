@@ -134,6 +134,12 @@ internal fun StatusCard(state: DownloadState, actions: MainActions, updateHint: 
                         state.taggingWarning?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                         }
+                        state.lyrics?.let { lrc ->
+                            Text(stringResource(R.string.lyrics_saved, lrc.displayName, lrc.location), style = MaterialTheme.typography.bodySmall)
+                        }
+                        state.lyricsNote?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         FileButtons(saved, actions)
                     }
                     when (val video = state.video) {
