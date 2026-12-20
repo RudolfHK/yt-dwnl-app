@@ -17,6 +17,7 @@ import io.github.rudolfhk.audiosaver.core.pipeline.DownloadOptions
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.WorkQueue
 import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
+import io.github.rudolfhk.audiosaver.core.update.Release
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import io.github.rudolfhk.audiosaver.download.DownloadController
@@ -24,6 +25,8 @@ import io.github.rudolfhk.audiosaver.download.PendingReview
 import io.github.rudolfhk.audiosaver.download.Work
 import io.github.rudolfhk.audiosaver.settings.AdvancedSettings
 import io.github.rudolfhk.audiosaver.settings.Settings
+import io.github.rudolfhk.audiosaver.update.AppUpdater
+import io.github.rudolfhk.audiosaver.update.InstallState
 import io.github.rudolfhk.audiosaver.update.UpdateManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +42,7 @@ class MainViewModel(
     val formats: FormatChoice,
     private val advanced: AdvancedSettings,
     private val updates: UpdateManager,
+    private val updater: AppUpdater,
 ) : ViewModel() {
 
     // ---------------------------------------------------------------- settings
@@ -138,7 +142,14 @@ class MainViewModel(
         status?.takeIf { s.updateCheck }?.brokenExtractorHint()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun dismissUpdate(status: UpdateStatus) = updates.dismiss(status)
+    fun dismissUpdate(status: UpdateStatus) {
+        updater.cancel()
+        updates.dismiss(status)
+    }
+
+    fun installUpdate(release: Release) = updater.start(release)
+
+    fun cancelInstall() = updater.cancel()
 
     /** Called when the screen is shown; does nothing unless a day has passed. */
     fun checkForUpdates() = updates.checkIfDue(advanced.current.updateCheck)
@@ -216,12 +227,13 @@ class MainViewModel(
     private val linkPart = combine(_input, parsed, target, _justThisSong, ::LinkPart)
     private val choicePart = combine(formats.audio, formats.video, formats.quality, advanced.settings, ::ChoicePart)
     private val extrasPart = combine(_trimStart, _trimEnd, alreadySaved, savedByVideo, ::ExtrasPart)
-    private val updatePart = combine(update, updateHint) { u, h -> u to h }
+    private data class UpdatePart(val status: UpdateStatus?, val hint: String?, val install: InstallState)
+    private val updatePart = combine(update, updateHint, updater.state, ::UpdatePart)
     private val workPart = combine(controller.state, list.state, controller.batch, controller.waiting, ::WorkPart)
 
     /** Everything the main screen shows, in one value. */
     val uiState: StateFlow<MainUiState> = combine(linkPart, choicePart, extrasPart, updatePart, workPart) { link, choice, extras, upd, work ->
-        build(link, choice, extras, upd.first, upd.second, work)
+        build(link, choice, extras, upd, work)
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -229,13 +241,12 @@ class MainViewModel(
             LinkPart(_input.value, parsed.value, target.value, _justThisSong.value),
             ChoicePart(formats.audio.value, formats.video.value, formats.quality.value, advanced.current),
             ExtrasPart(_trimStart.value, _trimEnd.value, null, emptyMap()),
-            null,
-            null,
+            UpdatePart(null, null, updater.state.value),
             WorkPart(controller.state.value, list.state.value, controller.batch.value, controller.waiting.value),
         ),
     )
 
-    private fun build(link: LinkPart, choice: ChoicePart, extras: ExtrasPart, update: UpdateStatus?, hint: String?, work: WorkPart) = MainUiState(
+    private fun build(link: LinkPart, choice: ChoicePart, extras: ExtrasPart, upd: UpdatePart, work: WorkPart) = MainUiState(
         input = link.input,
         parsed = link.parsed,
         target = link.target,
@@ -251,9 +262,10 @@ class MainViewModel(
         trimEnabled = choice.settings.manualTrim,
         trimStart = extras.trimStart,
         trimEnd = extras.trimEnd,
-        update = update,
-        updateSummary = update?.summary(updates.build),
-        updateHint = hint,
+        update = upd.status,
+        updateSummary = upd.status?.summary(updates.build),
+        updateHint = upd.hint,
+        install = upd.install,
         appVersion = updates.build.appVersion,
         savedByVideo = extras.savedByVideo,
         waiting = work.waiting.filterIsInstance<Work.Single>().map { w ->

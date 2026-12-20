@@ -10,8 +10,10 @@ import io.github.rudolfhk.audiosaver.core.pipeline.AudioFormat
 import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
+import io.github.rudolfhk.audiosaver.core.update.Release
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
+import io.github.rudolfhk.audiosaver.update.InstallState
 
 /** What the current link will download. */
 sealed interface Target {
@@ -55,6 +57,8 @@ data class MainUiState(
     val updateSummary: String? = null,
     /** Added to "YouTube changed something" errors when an update exists. */
     val updateHint: String? = null,
+    /** "Download and install" of [update]'s app release. */
+    val install: InstallState = InstallState.Idle,
     /** This build's version name, for the About dialog. */
     val appVersion: String = "",
     /** Newest saved download per video id: "already downloaded" labels in song lists. */
@@ -94,6 +98,9 @@ interface MainActions {
     fun onTrimEnd(text: String) = Unit
     fun onOpenUpdate(url: String) = Unit
     fun onDismissUpdate(status: UpdateStatus) = Unit
+    fun onInstallUpdate(release: Release) = Unit
+    fun onCancelInstall() = Unit
+    fun onAllowInstalls() = Unit
     fun onRemoveFromQueue(videoId: VideoId) = Unit
     fun onClearQueue() = Unit
 }

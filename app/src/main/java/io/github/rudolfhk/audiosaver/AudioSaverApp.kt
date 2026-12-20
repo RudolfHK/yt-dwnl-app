@@ -15,6 +15,7 @@ import io.github.rudolfhk.audiosaver.media.MediaCodecPcmDecoder
 import io.github.rudolfhk.audiosaver.settings.AdvancedSettings
 import io.github.rudolfhk.audiosaver.ui.FormatChoice
 import io.github.rudolfhk.audiosaver.ui.FormatPreferences
+import io.github.rudolfhk.audiosaver.update.AppUpdater
 import io.github.rudolfhk.audiosaver.update.UpdateManager
 import io.github.rudolfhk.audiosaver.download.MediaStoreAudioSink
 import io.github.rudolfhk.audiosaver.engine.newpipe.NewPipeExtractionEngine
@@ -59,14 +60,26 @@ class AudioSaverApp : Application() {
     /** Audio, video or both: one remembered choice for the app and the share sheet. */
     val formats: FormatChoice by lazy { FormatChoice(FormatPreferences(this)) }
 
+    private val installedVersion: String by lazy {
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0"
+    }
+
     val updates: UpdateManager by lazy {
-        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0"
         val build = BuildInfo(
-            appVersion = version,
+            appVersion = installedVersion,
             extractorVersion = NewPipeExtractionEngine.EXTRACTOR_VERSION,
             extractorDate = LocalDate.parse(NewPipeExtractionEngine.EXTRACTOR_DATE),
         )
         UpdateManager(this, OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build(), build, appScope)
+    }
+
+    /** "Download and install". No overall time limit: the APK is large on a slow line. */
+    val updater: AppUpdater by lazy {
+        val http = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+        AppUpdater(this, http, appScope).also { it.cleanUp(installedVersion) }
     }
 }
 

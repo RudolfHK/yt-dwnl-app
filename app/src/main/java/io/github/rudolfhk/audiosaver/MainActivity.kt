@@ -31,8 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
@@ -40,6 +42,7 @@ import io.github.rudolfhk.audiosaver.core.history.allFiles
 import io.github.rudolfhk.audiosaver.core.link.VideoId
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
 import io.github.rudolfhk.audiosaver.core.pipeline.WorkQueue
+import io.github.rudolfhk.audiosaver.core.update.Release
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import io.github.rudolfhk.audiosaver.media.DeleteResult
@@ -70,7 +73,7 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 val app = audioSaverApp
-                MainViewModel(app.controller, app.formats, app.settings, app.updates)
+                MainViewModel(app.controller, app.formats, app.settings, app.updates, app.updater)
             }
         }
     }
@@ -99,6 +102,16 @@ class MainActivity : ComponentActivity() {
         override fun onTrimEnd(text: String) = viewModel.setTrimEnd(text)
         override fun onOpenUpdate(url: String) = openUrl(url)
         override fun onDismissUpdate(status: UpdateStatus) = viewModel.dismissUpdate(status)
+        override fun onInstallUpdate(release: Release) = viewModel.installUpdate(release)
+        override fun onCancelInstall() = viewModel.cancelInstall()
+        override fun onAllowInstalls() {
+            val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri())
+            try {
+                startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this@MainActivity, R.string.update_allow_missing, Toast.LENGTH_LONG).show()
+            }
+        }
         override fun onRemoveFromQueue(videoId: VideoId) {
             viewModel.removeFromQueue(videoId)
         }
@@ -175,6 +188,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        // Android's "Update Media Keep?" screen opens from here, while the app is in front.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                audioSaverApp.updater.confirmation.collect { intent ->
+                    if (intent == null) return@collect
+                    audioSaverApp.updater.onConfirmationOpened()
+                    try {
+                        startActivity(intent)
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(this@MainActivity, R.string.update_allow_missing, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
 
         setContent {
             val mainState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -291,6 +319,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.checkForUpdates()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from "Install unknown apps": the update goes on if the user allowed it.
+        audioSaverApp.updater.onPermissionScreenClosed()
     }
 
     override fun onNewIntent(intent: Intent) {

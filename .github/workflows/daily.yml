@@ -1,0 +1,133 @@
+name: Daily checks
+
+# Off by default. The schedule does nothing until the repository variable DAILY_CHECKS is "on"
+# (Settings > Secrets and variables > Actions > Variables). "Run workflow" always works.
+# GitHub runs schedules only from the default branch.
+#
+# live-youtube:      the real YouTube, once a day. A bot check on GitHub's network is "no verdict".
+# extractor-update:  when the NewPipe app moves to a newer NewPipeExtractor, a pull request with it.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-checks
+  cancel-in-progress: false
+
+jobs:
+  live-youtube:
+    if: github.event_name != 'schedule' || vars.DAILY_CHECKS == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: gradle
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Live YouTube tests
+        env:
+          LIVE_YOUTUBE: "1"
+          LIVE_OUTPUT_DIR: ${{ github.workspace }}/live-output
+        run: ./gradlew :engine-newpipe:test --tests '*LiveYouTubeTest*' --stacktrace
+      - name: Summary
+        if: always()
+        run: python3 scripts/live_summary.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload live results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-youtube-results
+          path: |
+            live-output/
+            engine-newpipe/build/reports/tests/
+            engine-newpipe/build/test-results/
+
+  extractor-update:
+    if: github.event_name != 'schedule' || vars.DAILY_CHECKS == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Compare with the NewPipe app
+        id: newer
+        run: python3 scripts/extractor_update.py
+
+      - name: Already proposed?
+        id: open
+        if: steps.newer.outputs.changed == 'true'
+        env:
+          BRANCH: extractor/${{ steps.newer.outputs.short }}
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "A pull request branch for this version exists already: \`$BRANCH\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK
+        if: steps.open.outputs.exists == 'false'
+        uses: actions/setup-java@v5
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: gradle
+      - name: Install ffmpeg
+        if: steps.open.outputs.exists == 'false'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Tests with the new extractor
+        id: tests
+        if: steps.open.outputs.exists == 'false'
+        continue-on-error: true
+        env:
+          LIVE_YOUTUBE: "1"
+        run: ./gradlew :core:test :engine-newpipe:test :app:lintDebug :app:assembleDebug --stacktrace
+
+      - name: Pull request text
+        if: steps.open.outputs.exists == 'false'
+        env:
+          BODY: ${{ steps.newer.outputs.body }}
+          OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          {
+            echo
+            if [ "$OUTCOME" = success ]; then
+              echo "**Tests passed** with the new extractor: unit tests, lint, debug build and the live YouTube tests."
+            else
+              echo "**Tests failed** with the new extractor, so this pull request is a draft. The run log has the details."
+            fi
+            echo
+            python3 scripts/live_summary.py
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo "Pull requests opened by Actions don't start the Build workflow. Run it on this branch for the device tests."
+          } >> "$BODY"
+          cat "$BODY" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open the pull request
+        if: steps.open.outputs.exists == 'false'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: extractor/${{ steps.newer.outputs.short }}
+          title: NewPipeExtractor ${{ steps.newer.outputs.short }}, as in NewPipe
+          commit-message: Follow NewPipe to NewPipeExtractor ${{ steps.newer.outputs.short }} (${{ steps.newer.outputs.date }})
+          body-path: ${{ steps.newer.outputs.body }}
+          draft: ${{ steps.tests.outcome != 'success' }}
+          add-paths: |
+            gradle/libs.versions.toml
+            engine-newpipe/src/main/kotlin/io/github/rudolfhk/audiosaver/engine/newpipe/NewPipeExtractionEngine.kt
+            README.md
+            app/src/main/java/io/github/rudolfhk/audiosaver/ui/SettingsScreen.kt

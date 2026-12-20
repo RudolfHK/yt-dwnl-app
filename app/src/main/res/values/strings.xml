@@ -186,6 +186,15 @@
     <string name="update_title">Update available</string>
     <string name="update_open">Open release</string>
     <string name="update_dismiss">Dismiss</string>
+    <string name="update_install">Download and install</string>
+    <string name="update_downloading">Downloading %1$s of %2$s</string>
+    <string name="update_downloading_unknown">Downloading %1$s</string>
+    <string name="update_checking">Checking the download</string>
+    <string name="update_permission">Android needs your OK once before Media Keep can install its own updates.</string>
+    <string name="update_allow">Allow</string>
+    <string name="update_allow_missing">This phone has no screen for that. Install the update from the release page.</string>
+    <string name="update_waiting">Confirm the update in Android\'s dialog.</string>
+    <string name="update_try_again">Try again</string>
 
     <!-- Advanced settings -->
     <string name="settings_title">Advanced settings</string>

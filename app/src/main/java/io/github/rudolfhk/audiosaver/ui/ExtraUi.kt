@@ -1,12 +1,8 @@
 package io.github.rudolfhk.audiosaver.ui
 
+import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,11 +11,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,23 +27,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.rudolfhk.audiosaver.R
-import io.github.rudolfhk.audiosaver.core.history.savedSummary
-import io.github.rudolfhk.audiosaver.core.history.savedFiles
-import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
 import io.github.rudolfhk.audiosaver.core.audio.TimeCodes
+import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
+import io.github.rudolfhk.audiosaver.core.history.savedFiles
+import io.github.rudolfhk.audiosaver.core.history.savedSummary
 import io.github.rudolfhk.audiosaver.core.pipeline.ProcessingStep
 import io.github.rudolfhk.audiosaver.core.pipeline.TagProposal
 import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
-import androidx.compose.ui.unit.Dp
+import io.github.rudolfhk.audiosaver.update.InstallState
 
 /** Content column width on tablets and in landscape: wider lines are hard to read. */
 internal val CONTENT_MAX_WIDTH: Dp = 720.dp
@@ -156,21 +163,63 @@ internal fun TagReviewDialog(proposal: TagProposal, onSave: (TrackMetadata) -> U
 }
 
 @Composable
-internal fun UpdateCard(status: UpdateStatus, summary: String, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun UpdateCard(status: UpdateStatus, summary: String, install: InstallState, actions: MainActions) {
+    val onCard = MaterialTheme.colorScheme.onSecondaryContainer
+    val app = status.appUpdate?.takeIf { it.apk != null }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.update_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (status.appUpdate ?: status.newerExtractor)?.url?.takeIf { it.isNotBlank() }?.let { url ->
-                    OutlinedButton(onClick = { onOpen(url) }) { Text(stringResource(R.string.update_open)) }
+            Text(stringResource(R.string.update_title), style = MaterialTheme.typography.titleSmall, color = onCard)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = onCard)
+            if (app != null) InstallProgress(install, onCard)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    app == null -> Unit
+                    install is InstallState.Idle -> Button(onClick = { actions.onInstallUpdate(app) }) { Text(stringResource(R.string.update_install)) }
+                    install is InstallState.NeedsPermission -> Button(onClick = actions::onAllowInstalls) { Text(stringResource(R.string.update_allow)) }
+                    install is InstallState.Failed && !install.differentKey ->
+                        Button(onClick = { actions.onInstallUpdate(app) }) { Text(stringResource(R.string.update_try_again)) }
+                    else -> Unit
                 }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.update_dismiss)) }
+                val busy = app != null && (install is InstallState.Downloading || install is InstallState.Checking || install is InstallState.NeedsPermission)
+                if (busy) {
+                    TextButton(onClick = actions::onCancelInstall) { Text(stringResource(R.string.cancel)) }
+                } else if (install !is InstallState.WaitingForAndroid || app == null) {
+                    (status.appUpdate ?: status.newerExtractor)?.url?.takeIf { it.isNotBlank() }?.let { url ->
+                        OutlinedButton(onClick = { actions.onOpenUpdate(url) }) { Text(stringResource(R.string.update_open)) }
+                    }
+                    TextButton(onClick = { actions.onDismissUpdate(status) }) { Text(stringResource(R.string.update_dismiss)) }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun InstallProgress(install: InstallState, color: Color) {
+    val context = LocalContext.current
+    when (install) {
+        InstallState.Idle -> Unit
+        is InstallState.Downloading -> {
+            val done = Formatter.formatShortFileSize(context, install.doneBytes)
+            val total = install.totalBytes
+            if (total != null && total > 0) {
+                LinearProgressIndicator(progress = { (install.doneBytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.update_downloading, done, Formatter.formatShortFileSize(context, total)), style = MaterialTheme.typography.bodySmall, color = color)
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.update_downloading_unknown, done), style = MaterialTheme.typography.bodySmall, color = color)
+            }
+        }
+        InstallState.Checking -> {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(stringResource(R.string.update_checking), style = MaterialTheme.typography.bodySmall, color = color)
+        }
+        InstallState.NeedsPermission -> Text(stringResource(R.string.update_permission), style = MaterialTheme.typography.bodyMedium, color = color)
+        InstallState.WaitingForAndroid -> Text(stringResource(R.string.update_waiting), style = MaterialTheme.typography.bodyMedium, color = color)
+        is InstallState.Failed -> Text(install.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
 }
 
