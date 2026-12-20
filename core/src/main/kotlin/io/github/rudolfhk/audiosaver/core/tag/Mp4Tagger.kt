@@ -24,7 +24,16 @@ data class TrackMetadata(
     val cover: CoverArt? = null,
     /** Loudness to write as ReplayGain/R128 tags, if it was measured. */
     val replayGain: ReplayGain? = null,
-)
+    /** "1987-11-12" when the exact release date is known; written instead of the bare [year]. */
+    val releaseDate: String? = null,
+    /** Record label. */
+    val label: String? = null,
+    /** "℗ 1987 Label" as the release states it. */
+    val copyright: String? = null,
+) {
+    /** What goes into "date" tags: the full release date when known, else the year. */
+    val dateText: String? get() = releaseDate ?: year?.toString()
+}
 
 /** A JPEG front cover. */
 class CoverArt(val jpeg: ByteArray, val width: Int, val height: Int) {
@@ -183,8 +192,9 @@ object Mp4Tagger {
         item("©ART", metadata.artist)
         item("aART", metadata.albumArtist ?: metadata.artist)
         item("©alb", metadata.album)
-        item("©day", metadata.year?.toString())
+        item("©day", metadata.dateText)
         item("©cmt", metadata.comment)
+        item("cprt", metadata.copyright)
         metadata.trackNumber?.takeIf { it in 1..0xFFFF }?.let { track ->
             // trkn: binary (type 0) payload = reserved(2) track(2) total(2) reserved(2)
             val total = metadata.trackTotal?.takeIf { it in track..0xFFFF } ?: 0
@@ -195,14 +205,15 @@ object Mp4Tagger {
             // covr: data type 13 = JPEG
             items.write(box("covr", box("data", byteArrayOf(0, 0, 0, 13) + ByteArray(4) + cover.jpeg)))
         }
+        // Freeform "----" atoms (mean = com.apple.iTunes), as foobar2000, TagLib and Picard write them.
+        fun freeform(name: String, value: String) {
+            val mean = box("mean", ByteArray(4) + "com.apple.iTunes".latin1())
+            val nameBox = box("name", ByteArray(4) + name.latin1())
+            val data = box("data", byteArrayOf(0, 0, 0, 1) + ByteArray(4) + value.toByteArray(Charsets.UTF_8))
+            items.write(box("----", mean + nameBox + data))
+        }
+        metadata.label?.trim()?.takeIf { it.isNotEmpty() }?.let { freeform("LABEL", it) }
         metadata.replayGain?.let { rg ->
-            // Freeform "----" atoms (mean = com.apple.iTunes), as foobar2000, TagLib and others write them.
-            fun freeform(name: String, value: String) {
-                val mean = box("mean", ByteArray(4) + "com.apple.iTunes".latin1())
-                val nameBox = box("name", ByteArray(4) + name.latin1())
-                val data = box("data", byteArrayOf(0, 0, 0, 1) + ByteArray(4) + value.toByteArray(Charsets.UTF_8))
-                items.write(box("----", mean + nameBox + data))
-            }
             freeform("REPLAYGAIN_TRACK_GAIN", rg.gainTag)
             freeform("REPLAYGAIN_TRACK_PEAK", rg.peakTag)
         }

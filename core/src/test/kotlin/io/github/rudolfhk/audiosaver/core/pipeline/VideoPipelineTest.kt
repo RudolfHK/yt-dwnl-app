@@ -10,6 +10,8 @@ import io.github.rudolfhk.audiosaver.core.engine.ResolvedAudio
 import io.github.rudolfhk.audiosaver.core.engine.VideoStreamSource
 import io.github.rudolfhk.audiosaver.core.link.CollectionRef
 import io.github.rudolfhk.audiosaver.core.link.VideoId
+import io.github.rudolfhk.audiosaver.core.subtitle.SubtitleFormat
+import io.github.rudolfhk.audiosaver.core.subtitle.SubtitleTrack
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,7 @@ class VideoPipelineTest {
     private val requested: MutableList<String> = CopyOnWriteArrayList()
     private var stallVideo = false
     private var videoStatus = 200
+    private var subtitleStatus = 200
 
     companion object {
         private var ffmpeg = false
@@ -84,6 +87,10 @@ class VideoPipelineTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.encodedPath
                 requested += path
+                if (path.startsWith("/subs")) {
+                    return MockResponse.Builder().code(subtitleStatus)
+                        .body("<transcript><text start=\"0.5\" dur=\"1.5\">Hallo &amp;amp; willkommen</text></transcript>").build()
+                }
                 val bytes = if (path.startsWith("/video")) videoBytes else audioBytes
                 if (path.startsWith("/video") && videoStatus != 200) return MockResponse.Builder().code(videoStatus).build()
                 val range = request.headers["Range"]?.removePrefix("bytes=")?.split('-')?.map(String::toLong)
@@ -103,6 +110,7 @@ class VideoPipelineTest {
     private fun engine(
         container: AudioContainer = AudioContainer.M4A,
         videoStreams: List<VideoStreamSource>? = null,
+        subtitles: List<SubtitleTrack> = emptyList(),
     ) = object : ExtractionEngine {
         override val description = "fake"
         override suspend fun resolve(videoId: VideoId) = ResolvedAudio(
@@ -112,6 +120,7 @@ class VideoPipelineTest {
                 VideoStreamSource(server.url("/video-1080").toString(), 1920, 1080, 25, "vp9", 2_000_000, videoBytes.size.toLong()),
                 VideoStreamSource(server.url("/video-240").toString(), 320, 240, 25, "avc1.64000d", 300_000, videoBytes.size.toLong()),
             ),
+            subtitles = subtitles,
         )
 
         override suspend fun listCollection(ref: CollectionRef, page: PageToken?) = error("not used")
@@ -129,6 +138,46 @@ class VideoPipelineTest {
             .second.lines().map(String::trim).filter(String::isNotEmpty)
 
     private fun workLeftovers() = File(tmp.root, "work").listFiles().orEmpty().map { it.name }
+
+    private fun subtitleTrack(code: String, auto: Boolean = false) =
+        SubtitleTrack(server.url("/subs-$code").toString(), code, null, auto, SubtitleFormat.SRV1)
+
+    private val withSubtitles = DownloadOptions(saveAudio = false, video = VideoQuality.BEST, processing = Processing(subtitles = true, subtitleLanguages = listOf("de-DE")))
+
+    @Test fun `subtitles are saved next to the video with the same name`() {
+        run(engine(subtitles = listOf(subtitleTrack("en"), subtitleTrack("de", auto = true), subtitleTrack("de"))), withSubtitles)
+        val video = assertIs<VideoResult.Saved>(assertIs<DownloadState.Done>(states.last()).video)
+        val subtitles = assertNotNull(video.subtitles, video.subtitleNote)
+        assertEquals("Blender - Big Buck Bunny.de.srt", subtitles.displayName)
+        assertEquals(File(out, "video").path, subtitles.location, "next to the MP4")
+        assertTrue(requested.contains("/subs-de"), "$requested")
+        val text = File(out, "video/Blender - Big Buck Bunny.de.srt").readText(Charsets.UTF_8).removePrefix("\uFEFF")
+        assertEquals("1\n00:00:00,500 --> 00:00:02,000\nHallo & willkommen\n\n", text)
+        assertNull(video.subtitleNote)
+        assertTrue(workLeftovers().isEmpty(), "${workLeftovers()}")
+    }
+
+    @Test fun `no subtitles or a failing caption server never cost the video`() {
+        run(engine(), withSubtitles)
+        var video = assertIs<VideoResult.Saved>(assertIs<DownloadState.Done>(states.last()).video)
+        assertNull(video.subtitles)
+        assertEquals("This video has no subtitles.", video.subtitleNote)
+
+        states.clear()
+        subtitleStatus = 404
+        run(engine(subtitles = listOf(subtitleTrack("en"))), withSubtitles)
+        video = assertIs<VideoResult.Saved>(assertIs<DownloadState.Done>(states.last()).video)
+        assertNull(video.subtitles)
+        assertTrue(video.subtitleNote!!.startsWith("Subtitles not saved: "), video.subtitleNote)
+    }
+
+    @Test fun `subtitles are only fetched when asked for`() {
+        run(engine(subtitles = listOf(subtitleTrack("en"))))
+        val video = assertIs<VideoResult.Saved>(assertIs<DownloadState.Done>(states.last()).video)
+        assertNull(video.subtitles)
+        assertNull(video.subtitleNote)
+        assertFalse(requested.any { it.startsWith("/subs") })
+    }
 
     @Test fun `audio and video are both saved, video merged, tagged and playable`() {
         run()

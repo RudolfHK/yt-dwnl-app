@@ -187,6 +187,17 @@ class HistoryTest {
         assertTrue(HistoryLog(file).apply { load() }.entries.value.isEmpty())
     }
 
+    @Test fun `one entry can be removed, on disk too`() = runBlocking {
+        val file = File(tmp.root, "history.jsonl")
+        val log = HistoryLog(file).apply { load(); add(entry(1)); add(entry(2)); add(entry(3)) }
+        assertTrue(log.remove(entry(2)))
+        assertEquals(listOf("Song 3", "Song 1"), log.entries.value.map { it.title })
+        assertEquals(listOf("Song 3", "Song 1"), HistoryLog(file).apply { load() }.entries.value.map { it.title }, "after a restart")
+        assertTrue(!log.remove(entry(2)), "already gone")
+        assertEquals("Song 3", log.lastTitle(entry(3).videoId))
+        assertNull(log.lastTitle("nothing"))
+    }
+
     @Test fun `already saved lookup ignores failures`() = runBlocking {
         val log = HistoryLog(File(tmp.root, "h.jsonl")).apply { load(); add(entry(1)); add(entry(2, HistoryStatus.FAILED)) }
         assertEquals("Song 1", log.lastSaved(entry(1).videoId)?.title)

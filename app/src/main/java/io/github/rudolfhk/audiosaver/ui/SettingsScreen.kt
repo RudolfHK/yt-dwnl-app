@@ -123,12 +123,19 @@ fun SettingsScreen(
                     }
                 }
                 item {
+                    SettingsCard(R.drawable.ic_subtitles, R.string.settings_section_video, R.string.settings_section_video_sub) {
+                        Toggle(R.string.settings_subtitles, R.string.settings_subtitles_hint, settings.subtitles, defaults.subtitles) { v -> onChange { it.copy(subtitles = v) } }
+                    }
+                }
+                item {
                     SettingsCard(R.drawable.ic_queue_music, R.string.settings_section_collections, R.string.settings_section_collections_sub) {
                         Toggle(R.string.settings_only_new, R.string.settings_only_new_hint, settings.onlyNewSongs, defaults.onlyNewSongs) { v -> onChange { it.copy(onlyNewSongs = v) } }
                     }
                 }
                 item {
                     SettingsCard(R.drawable.ic_bolt, R.string.settings_section_downloads, R.string.settings_section_downloads_sub) {
+                        Toggle(R.string.settings_quick_share, R.string.settings_quick_share_hint, settings.quickShare, defaults.quickShare) { v -> onChange { it.copy(quickShare = v) } }
+                        Divider()
                         Toggle(R.string.settings_parallel, R.string.settings_parallel_hint, settings.parallelChunks, defaults.parallelChunks) { v -> onChange { it.copy(parallelChunks = v) } }
                         Divider()
                         Toggle(R.string.settings_updates, R.string.settings_updates_hint, settings.updateCheck, defaults.updateCheck) { v -> onChange { it.copy(updateCheck = v) } }

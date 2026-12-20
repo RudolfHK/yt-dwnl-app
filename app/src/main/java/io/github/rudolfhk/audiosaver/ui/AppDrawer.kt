@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -33,8 +34,14 @@ import androidx.compose.ui.unit.dp
 import io.github.rudolfhk.audiosaver.R
 import kotlinx.coroutines.launch
 
-/** One destination in the side menu. */
-class MenuEntry(val label: String, @param:DrawableRes val icon: Int, val badge: String? = null, val onClick: () -> Unit)
+/** One destination in the side menu; [selected] marks the screen that is showing now. */
+class MenuEntry(
+    val label: String,
+    @param:DrawableRes val icon: Int,
+    val badge: String? = null,
+    val selected: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 /**
  * The side menu behind the main screen's menu button. It slides in from the *end* - the side the
@@ -63,12 +70,16 @@ fun AppDrawer(
                 ModalDrawerSheet {
                     CompositionLocalProvider(LocalLayoutDirection provides direction) {
                         Column(Modifier.fillMaxHeight().padding(vertical = 12.dp)) {
-                            Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 AppIcon(Modifier.size(48.dp))
                                 Spacer(Modifier.width(14.dp))
-                                Column {
+                                Column(Modifier.weight(1f)) {
                                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                                     Text(stringResource(R.string.drawer_tagline), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                // Closes the menu and leaves the screen behind it as it was.
+                                IconButton(onClick = { scope.launch { drawerState.close() } }) {
+                                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.drawer_close))
                                 }
                             }
                             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -76,7 +87,7 @@ fun AppDrawer(
                                 entries.forEach { entry ->
                                     NavigationDrawerItem(
                                         label = { Text(entry.label) },
-                                        selected = false,
+                                        selected = entry.selected,
                                         onClick = {
                                             scope.launch { drawerState.close() }
                                             entry.onClick()

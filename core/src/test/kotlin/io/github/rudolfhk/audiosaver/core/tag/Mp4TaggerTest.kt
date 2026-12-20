@@ -135,6 +135,17 @@ class Mp4TaggerTest {
         assertEquals(decodedMd5(input), decodedMd5(output))
     }
 
+    @Test fun `release date, label and copyright from a topic description`() {
+        val input = fixture("topic.m4a", "-f", "mp4", "-movflags", "+faststart")
+        val output = File(tmp.root, "topic-tagged.m4a")
+        Mp4Tagger.tag(input, output, metadata.copy(year = 1987, releaseDate = "1987-11-12", label = "Sony Music UK", copyright = "℗ 1987 Sony Music UK"))
+        val tags = probeTags(output)
+        assertEquals("1987-11-12", tags["date"], "$tags")
+        assertEquals("Sony Music UK", tags["label"], "$tags")
+        assertEquals("℗ 1987 Sony Music UK", tags["copyright"], "$tags")
+        assertEquals(decodedMd5(input), decodedMd5(output))
+    }
+
     @Test fun `no album fields for mixes`() {
         val input = fixture("mix.m4a", "-f", "mp4", "-movflags", "+faststart")
         val output = File(tmp.root, "mix-tagged.m4a")

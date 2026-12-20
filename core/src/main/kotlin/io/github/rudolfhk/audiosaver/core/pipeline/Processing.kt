@@ -31,6 +31,10 @@ data class Processing(
     val reviewTags: Boolean = false,
     /** Fetch big video files over several connections (falls back to one if YouTube objects). */
     val parallelChunks: Boolean = false,
+    /** Save the video's captions as a .srt next to the MP4 (only when a video is saved). */
+    val subtitles: Boolean = false,
+    /** Which captions to prefer, best first ("de-DE", "en"); see SubtitleChooser. */
+    val subtitleLanguages: List<String> = emptyList(),
 ) {
     val videoConnections: Int get() = if (parallelChunks) HttpAudioDownloader.MAX_CONNECTIONS else 1
 

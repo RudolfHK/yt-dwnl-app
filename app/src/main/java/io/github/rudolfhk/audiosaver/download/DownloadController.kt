@@ -17,17 +17,27 @@ import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadOptions
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.ItemStatus
+import io.github.rudolfhk.audiosaver.core.pipeline.WorkQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** One thing for the download service to do. */
+sealed interface Work {
+    /** One video; [title] is what the queue shows until the video is resolved (null: its link). */
+    data class Single(val videoId: VideoId, val options: DownloadOptions, val title: String? = null) : Work
+
+    /** Ticked songs of a mix/album/playlist, one after another. */
+    data class Batch(val request: BatchRequest, val options: DownloadOptions) : Work
+}
 
 /**
- * Process-wide owner of "the" download: either one song or one batch of songs from a mix/album,
- * never both and never more than one batch (there is deliberately no general queue).
- * The UI observes [state] / [batch]; [DownloadService] does the work and reports back here.
+ * Process-wide owner of the downloads: the one running now ([state] for a single video, [batch]
+ * for a mix/album) and the single videos [waiting] behind it. The UI and the share sheet add work
+ * here; [DownloadService] takes it one piece at a time and reports progress back.
  */
 class DownloadController(
     val engine: ExtractionEngine,
@@ -41,16 +51,21 @@ class DownloadController(
 ) {
     private val recorder = HistoryRecorder()
     private var batchRun = 0L
+    private val queue = WorkQueue<Work> { work -> (work as? Work.Single)?.videoId ?: work }
+
+    /** Single videos waiting behind the current download, in order. */
+    val waiting: StateFlow<List<Work>> = queue.waiting
 
     /** What the last single download asked for, so "Retry" repeats exactly that. */
     @Volatile var lastOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
         private set
 
-    /** What the running single download asked for; the service reads it (too much for Intent extras). */
-    @Volatile internal var runningOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
-        private set
+    /** What the running single download asked for; the history records it. */
+    @Volatile private var runningOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
 
-    @Volatile private var pendingBatchOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
+    /** What the last batch asked for, so "Retry failed" repeats it. */
+    @Volatile var lastBatchOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
+        private set
 
     private val _state = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val state: StateFlow<DownloadState> = _state.asStateFlow()
@@ -59,53 +74,45 @@ class DownloadController(
     val batch: StateFlow<BatchState?> = _batch.asStateFlow()
 
     @Volatile private var job: Job? = null
-    @Volatile private var pendingBatch: BatchRequest? = null
 
-    val isBusy: Boolean get() = _state.value.isActive || _batch.value?.isActive == true
+    val isBusy: Boolean get() = queue.isBusy
 
-    /** Returns false if something is already downloading. */
-    fun start(context: Context, videoId: VideoId, options: DownloadOptions = DownloadOptions.AUDIO_ONLY): Boolean {
-        synchronized(this) {
-            if (isBusy) return false
-            lastOptions = options
-            runningOptions = options
-            _batch.value = null
-            // Flip state before the service spins up so the UI reacts on the same frame.
+    /**
+     * Downloads [videoId] now, or after what's running. [title] is only for the queue's list.
+     * Returns where it went (started, waiting at position n, or already there).
+     */
+    fun enqueue(context: Context, videoId: VideoId, options: DownloadOptions, title: String? = null): WorkQueue.Added {
+        val added = queue.add(Work.Single(videoId, options, title))
+        if (added == WorkQueue.Added.StartNow) {
+            // Flip the state before the service spins up so the UI reacts on the same frame.
             _state.value = DownloadState.Resolving(videoId)
+            launchService(context)
         }
-        return startService(context, DownloadService.startIntent(context, videoId)) { message ->
-            publish(DownloadState.Failed(videoId, FailureReason.UNKNOWN, message))
-        }
+        return added
     }
 
+    /** A whole mix/album: only when nothing else runs (its progress replaces the song list). */
     fun startBatch(context: Context, request: BatchRequest, options: DownloadOptions = DownloadOptions.AUDIO_ONLY): Boolean {
         if (request.entries.isEmpty()) return false
-        synchronized(this) {
-            if (isBusy) return false
-            _state.value = DownloadState.Idle
-            batchRun++
-            pendingBatch = request
-            pendingBatchOptions = options.copy(processing = BatchDownloader.forBatch(options.processing))
-            lastBatchOptions = pendingBatchOptions
-            _batch.value = BatchState(
-                request.title,
-                request.kind,
-                request.entries.map { BatchItemState(it, ItemStatus.Queued) },
-                finished = false,
-                options = pendingBatchOptions,
-            )
-        }
-        return startService(context, DownloadService.startBatchIntent(context)) { message ->
-            pendingBatch = null
-            _batch.value = _batch.value?.let { batch ->
-                batch.copy(
-                    items = batch.items.map { it.copy(status = ItemStatus.Failed(FailureReason.UNKNOWN, message)) },
-                    finished = true,
-                )
-            }
-        }
+        val batchOptions = options.copy(processing = BatchDownloader.forBatch(options.processing))
+        if (!queue.startIfIdle(Work.Batch(request, batchOptions))) return false
+        _state.value = DownloadState.Idle
+        _batch.value = BatchState(
+            request.title,
+            request.kind,
+            request.entries.map { BatchItemState(it, ItemStatus.Queued) },
+            finished = false,
+            options = batchOptions,
+        )
+        launchService(context)
+        return true
     }
 
+    fun removeFromQueue(videoId: VideoId) = queue.remove(videoId)
+
+    fun clearQueue() = queue.clear()
+
+    /** Cancels what's running now; the queue carries on with the next one. */
     fun cancel() {
         job?.cancel()
     }
@@ -124,23 +131,47 @@ class DownloadController(
         }
     }
 
-    private inline fun startService(context: Context, intent: Intent, onFailure: (String) -> Unit): Boolean =
+    private fun launchService(context: Context) {
         try {
-            ContextCompat.startForegroundService(context, intent)
-            true
+            ContextCompat.startForegroundService(context, DownloadService.runIntent(context))
         } catch (e: IllegalStateException) {
             // e.g. ForegroundServiceStartNotAllowedException if somehow started from the background
-            onFailure("Couldn't start the download service: ${e.message}")
-            false
+            val message = "Couldn't start the download service: ${e.message}"
+            queue.abort().forEach { work -> fail(work, message) }
         }
-
-    /** What the last batch asked for, so "Retry failed" repeats it. */
-    @Volatile var lastBatchOptions: DownloadOptions = DownloadOptions.AUDIO_ONLY
-        private set
-
-    internal fun takePendingBatch(): Pair<BatchRequest, DownloadOptions>? = synchronized(this) {
-        pendingBatch?.let { it to pendingBatchOptions }.also { pendingBatch = null }
     }
+
+    private fun fail(work: Work, message: String) {
+        when (work) {
+            is Work.Single -> publish(DownloadState.Failed(work.videoId, FailureReason.UNKNOWN, message))
+            is Work.Batch -> _batch.value = _batch.value?.let { batch ->
+                batch.copy(
+                    items = batch.items.map { it.copy(status = ItemStatus.Failed(FailureReason.UNKNOWN, message)) },
+                    finished = true,
+                )
+            }
+        }
+    }
+
+    /** For the service: the next piece of work, or null when the run is over. */
+    internal fun takeNext(): Work? {
+        val work = queue.next() ?: return null
+        when (work) {
+            is Work.Single -> {
+                lastOptions = work.options
+                runningOptions = work.options
+                _state.value = DownloadState.Resolving(work.videoId)
+            }
+            is Work.Batch -> {
+                batchRun++
+                lastBatchOptions = work.options
+            }
+        }
+        return work
+    }
+
+    /** For the service when Android stops it: what was waiting can't run any more. Returns how many. */
+    internal fun abandonQueue(): Int = queue.abort().size
 
     internal fun attach(job: Job) {
         this.job = job
@@ -149,7 +180,7 @@ class DownloadController(
     internal fun publish(state: DownloadState) {
         _state.value = state
         if (!state.isActive) job = null
-        videoIdOf(state)?.let { id -> recorder.onSingleState(id, runningOptions, state) }?.let(::remember)
+        state.videoId?.let { id -> recorder.onSingleState(id, runningOptions, state) }?.let(::remember)
     }
 
     internal fun publishBatch(state: BatchState) {
@@ -162,15 +193,16 @@ class DownloadController(
         appScope.launch { history.add(entry) }
     }
 
-    private fun videoIdOf(state: DownloadState): VideoId? = when (state) {
-        DownloadState.Idle -> null
-        is DownloadState.Resolving -> state.videoId
-        is DownloadState.Downloading -> state.videoId
-        is DownloadState.Saving -> state.videoId
-        is DownloadState.Merging -> state.videoId
-        is DownloadState.Processing -> state.videoId
-        is DownloadState.Done -> state.videoId
-        is DownloadState.Failed -> state.videoId
-        is DownloadState.Cancelled -> state.videoId
-    }
+    private val DownloadState.videoId: VideoId?
+        get() = when (this) {
+            DownloadState.Idle -> null
+            is DownloadState.Resolving -> videoId
+            is DownloadState.Downloading -> videoId
+            is DownloadState.Saving -> videoId
+            is DownloadState.Merging -> videoId
+            is DownloadState.Processing -> videoId
+            is DownloadState.Done -> videoId
+            is DownloadState.Failed -> videoId
+            is DownloadState.Cancelled -> videoId
+        }
 }

@@ -4,8 +4,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,20 +17,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -44,11 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.rudolfhk.audiosaver.R
@@ -61,73 +51,9 @@ import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
 import io.github.rudolfhk.audiosaver.core.link.LinkParseResult
 import io.github.rudolfhk.audiosaver.core.link.VideoId
 import io.github.rudolfhk.audiosaver.core.link.YouTubeLinkParser
-import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
-import io.github.rudolfhk.audiosaver.core.pipeline.VideoResult
-import io.github.rudolfhk.audiosaver.core.download.ParallelFormat
-import io.github.rudolfhk.audiosaver.core.pipeline.AudioFormat
-import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
-
-/** Everything the screen shows, gathered so the composable has one input instead of ten. */
-data class MainUiState(
-    val input: String,
-    val parsed: LinkParseResult,
-    val target: Target,
-    val justThisSong: Boolean,
-    val download: DownloadState,
-    val collection: CollectionUi,
-    val batch: BatchState?,
-    val saveVideo: Boolean = false,
-    val videoQuality: VideoQuality = VideoQuality.BEST,
-    val saveAudio: Boolean = true,
-    /** This video is already in the history as saved: a hint, never a block. */
-    val alreadySaved: HistoryEntry? = null,
-    val audioFormat: AudioFormat = AudioFormat.OPUS,
-    /** "Cut start and end" is on: show the start/end fields for single links. */
-    val trimEnabled: Boolean = false,
-    val trimStart: String = "",
-    val trimEnd: String = "",
-    /** Newer app/extractor found by the update check; null = nothing (or dismissed). */
-    val update: UpdateStatus? = null,
-    val updateSummary: String? = null,
-    /** Added to "YouTube changed something" errors when an update exists. */
-    val updateHint: String? = null,
-    /** This build's version name, for the About dialog. */
-    val appVersion: String = "",
-    /** Newest saved download per video id: "already downloaded" labels in song lists. */
-    val savedByVideo: Map<String, HistoryEntry> = emptyMap(),
-) {
-    val anyFormat: Boolean get() = saveAudio || saveVideo
-    val busy: Boolean get() = download.isActive || batch?.isActive == true
-    val trimError: String? get() = if (trimEnabled && saveAudio) trimError(trimStart, trimEnd) else null
-}
-
-interface MainActions {
-    fun onInputChanged(text: String)
-    fun onDownload()
-    fun onCancel()
-    fun onRetry(videoId: VideoId)
-    fun onPlay(saved: SavedAudio)
-    fun onShare(saved: SavedAudio)
-    fun onOpenFolder(saved: SavedAudio)
-    fun onJustThisSong(value: Boolean)
-    fun onToggle(videoId: VideoId)
-    fun onSelectAll(all: Boolean)
-    fun onLoadMore()
-    fun onReloadCollection()
-    fun onRetryFailed()
-    fun onDismissBatch()
-    fun onSaveAudio(value: Boolean)
-    fun onSaveVideo(value: Boolean)
-    fun onVideoQuality(quality: VideoQuality)
-    fun onRetryVideo(videoId: VideoId)
-    fun onTrimStart(text: String) = Unit
-    fun onTrimEnd(text: String) = Unit
-    fun onOpenUpdate(url: String) = Unit
-    fun onDismissUpdate(status: UpdateStatus) = Unit
-}
 
 @Composable
 fun MainScreen(
@@ -140,7 +66,9 @@ fun MainScreen(
     val context = LocalContext.current
     val isCollection = state.target is Target.Collection
     val loadedListing = (state.collection as? CollectionUi.Loaded)?.listing
-    val canDownloadSingle = state.target is Target.Single && !state.busy && state.anyFormat && state.trimError == null
+    // A single video can always be added: it starts now or waits in the queue. Only a running list
+    // locks the link, because its progress replaces the song list below.
+    val canDownloadSingle = state.target is Target.Single && !state.batchRunning && state.anyFormat && state.trimError == null
 
     Scaffold(
         modifier = modifier,
@@ -148,27 +76,36 @@ fun MainScreen(
             // Pinned, so "Download 25 songs" stays reachable at the bottom of a long mix.
             if (isCollection && loadedListing != null && state.batch == null) {
                 Surface(tonalElevation = 3.dp) {
-                    Button(
-                        onClick = actions::onDownload,
-                        enabled = loadedListing.selectedCount > 0 && !state.busy && state.anyFormat,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .wrapContentWidth()
-                            .widthIn(max = CONTENT_MAX_WIDTH)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                    ) {
-                        Text(
-                            stringResource(
-                                when {
-                                    state.saveAudio && state.saveVideo -> R.string.download_selected_with_video
-                                    state.saveVideo -> R.string.download_selected_video
-                                    else -> R.string.download_selected
-                                },
-                                loadedListing.selectedCount,
-                            ),
-                        )
+                    Column(Modifier.navigationBarsPadding()) {
+                        if (state.busy) {
+                            Text(
+                                stringResource(R.string.queue_busy_lists),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().wrapContentWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp),
+                            )
+                        }
+                        Button(
+                            onClick = actions::onDownload,
+                            enabled = loadedListing.selectedCount > 0 && !state.busy && state.anyFormat,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .wrapContentWidth()
+                                .widthIn(max = CONTENT_MAX_WIDTH)
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                stringResource(
+                                    when {
+                                        state.saveAudio && state.saveVideo -> R.string.download_selected_with_video
+                                        state.saveVideo -> R.string.download_selected_video
+                                        else -> R.string.download_selected
+                                    },
+                                    loadedListing.selectedCount,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -214,16 +151,16 @@ fun MainScreen(
                     label = { Text(stringResource(R.string.link_label)) },
                     placeholder = { Text(stringResource(R.string.link_placeholder)) },
                     singleLine = true,
-                    enabled = !state.busy,
+                    enabled = !state.batchRunning,
                     isError = state.input.isNotBlank() && state.parsed is LinkParseResult.Invalid,
                     supportingText = { ValidationText(state.input, state.parsed, state.alreadySaved) },
                     trailingIcon = {
                         if (state.input.isEmpty()) {
-                            TextButton(onClick = { clipboardText(context)?.let(actions::onInputChanged) }, enabled = !state.busy) {
+                            TextButton(onClick = { clipboardText(context)?.let(actions::onInputChanged) }, enabled = !state.batchRunning) {
                                 Text(stringResource(R.string.paste))
                             }
                         } else {
-                            TextButton(onClick = { actions.onInputChanged("") }, enabled = !state.busy) {
+                            TextButton(onClick = { actions.onInputChanged("") }, enabled = !state.batchRunning) {
                                 Text(stringResource(R.string.clear))
                             }
                         }
@@ -235,7 +172,7 @@ fun MainScreen(
 
             val collectionLink = (state.parsed as? LinkParseResult.Collection)?.ref
             if (collectionLink?.seedVideoId != null) {
-                item { ModeChooser(collectionLink.kind.label, state.justThisSong, enabled = !state.busy, onChange = actions::onJustThisSong) }
+                item { ModeChooser(collectionLink.kind.label, state.justThisSong, enabled = !state.batchRunning, onChange = actions::onJustThisSong) }
             }
 
             // What to save - the same choice for a single video and for every song of a mix/album/playlist.
@@ -243,7 +180,8 @@ fun MainScreen(
             if (!isCollection || state.batch == null) {
                 item {
                     FormatChooser(
-                        enabled = !state.busy,
+                        // Changes apply to what is added next. Queued and running downloads keep theirs.
+                        enabled = !state.batchRunning,
                         audioFormat = state.audioFormat,
                         audio = state.saveAudio,
                         video = state.saveVideo,
@@ -264,18 +202,24 @@ fun MainScreen(
                         )
                     }
                 }
+                // A single video started before this link was pasted: keep its progress in sight.
+                if (state.batch == null && state.download.isActive) {
+                    item { StatusCard(state.download, actions, state.updateHint) }
+                }
+                queueItem(state, actions)
                 collectionSection(state, actions)
             } else {
                 if (state.trimEnabled && state.saveAudio) {
                     item {
                         TrimFields(
-                            state.trimStart, state.trimEnd, state.trimError, enabled = !state.busy,
+                            state.trimStart, state.trimEnd, state.trimError, enabled = !state.batchRunning,
                             onStart = actions::onTrimStart, onEnd = actions::onTrimEnd,
                         )
                     }
                 }
                 item {
                     val label = when {
+                        state.busy -> R.string.add_to_queue
                         state.saveAudio && state.saveVideo -> R.string.download_with_video
                         state.saveVideo -> R.string.download_video
                         else -> R.string.download
@@ -284,9 +228,15 @@ fun MainScreen(
                         Text(stringResource(label))
                     }
                 }
+                if (state.batchRunning) {
+                    item {
+                        Text(stringResource(R.string.queue_batch_running), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 item {
                     StatusCard(state.download, actions, state.updateHint)
                 }
+                queueItem(state, actions)
             }
 
             item {
@@ -295,6 +245,11 @@ fun MainScreen(
             }
         }
     }
+}
+
+private fun LazyListScope.queueItem(state: MainUiState, actions: MainActions) {
+    if (state.waiting.isEmpty()) return
+    item { QueueCard(state.waiting, actions::onRemoveFromQueue, actions::onClearQueue) }
 }
 
 @Composable
@@ -330,256 +285,6 @@ private fun ValidationText(input: String, parsed: LinkParseResult, alreadySaved:
         input.isNotBlank() && parsed is LinkParseResult.Invalid -> Text(parsed.message)
         else -> Text(stringResource(R.string.link_hint))
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class) // FlowRow; a no-op on Compose versions where it is stable
-@Composable
-private fun StatusCard(state: DownloadState, actions: MainActions, updateHint: String? = null) {
-    val context = LocalContext.current
-    val onCancel = actions::onCancel
-    val onRetry = actions::onRetry
-    if (state is DownloadState.Idle) return
-    val isError = state is DownloadState.Failed
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = if (isError) {
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-        } else {
-            CardDefaults.cardColors()
-        },
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            when (state) {
-                is DownloadState.Resolving -> {
-                    PhaseHeader(stringResource(R.string.phase_resolving), subtitle = state.videoId.value)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    CancelRow(onCancel)
-                }
-
-                is DownloadState.Downloading -> {
-                    PhaseHeader(
-                        stringResource(
-                            when {
-                                state.videoOnly -> R.string.phase_downloading_video_only
-                                state.withVideo -> R.string.phase_downloading_video
-                                else -> R.string.phase_downloading
-                            },
-                        ),
-                        subtitle = state.title,
-                    )
-                    val fraction = state.fraction
-                    if (fraction != null) {
-                        // Real percentage only when the size is actually known...
-                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                        Text(
-                            stringResource(
-                                R.string.progress_known,
-                                (fraction * 100).toInt(),
-                                formatBytes(state.bytesDownloaded),
-                                formatBytes(state.totalBytes ?: 0),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    } else {
-                        // ...otherwise an honest indeterminate bar, never a made-up number.
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(
-                            stringResource(R.string.progress_unknown, formatBytes(state.bytesDownloaded)),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    // Speed and time left: only once there's a second of data to base them on.
-                    transferText(context, state.bytesPerSecond, state.secondsLeft)?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-                    }
-                    // Parallel chunk downloads (when on): connections in use and the measured gain.
-                    state.connections?.let {
-                        Text(ParallelFormat.live(it, state.bytesPerSecond), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                    }
-                    CancelRow(onCancel)
-                }
-
-                is DownloadState.Saving -> {
-                    PhaseHeader(stringResource(R.string.phase_saving), subtitle = state.title)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-
-                is DownloadState.Merging -> {
-                    PhaseHeader(stringResource(R.string.phase_merging), subtitle = state.title)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    CancelRow(onCancel)
-                }
-
-                is DownloadState.Processing -> {
-                    PhaseHeader(stringResource(state.step.label), subtitle = state.title)
-                    val fraction = state.fraction
-                    if (fraction != null) {
-                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                        stepProgressText(context, fraction, state.secondsLeft)?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall)
-                        }
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                    CancelRow(onCancel)
-                }
-
-                is DownloadState.Done -> {
-                    state.saved?.let { saved ->
-                        PhaseHeader("✓ " + stringResource(R.string.saved_title), subtitle = saved.displayName)
-                        Text(
-                            stringResource(R.string.saved_location, saved.location, formatBytes(saved.sizeBytes)),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        state.taggingWarning?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-                        }
-                        FileButtons(saved, actions)
-                    }
-                    when (val video = state.video) {
-                        is VideoResult.Saved -> {
-                            if (state.saved != null) HorizontalDivider()
-                            PhaseHeader("✓ " + stringResource(R.string.video_saved_title, video.height), subtitle = video.saved.displayName)
-                            Text(
-                                stringResource(R.string.saved_location, video.saved.location, formatBytes(video.saved.sizeBytes)),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            video.warning?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-                            }
-                            video.connections?.let {
-                                Text(ParallelFormat.result(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                            }
-                            FileButtons(video.saved, actions)
-                        }
-                        is VideoResult.Failed -> {
-                            if (state.saved != null) HorizontalDivider()
-                            Text(
-                                stringResource(R.string.video_failed_header),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            FailureBody(video.reason, video.detail, color = MaterialTheme.colorScheme.onSurface)
-                            OutlinedButton(onClick = { actions.onRetryVideo(state.videoId) }) { Text(stringResource(R.string.retry_video)) }
-                        }
-                        null -> Unit
-                    }
-                }
-
-                is DownloadState.Failed -> {
-                    // Plain words first; the original message stays one tap away for bug reports.
-                    FailureBody(
-                        state.reason,
-                        state.detail,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        extraHint = updateHint?.takeIf { state.reason == FailureReason.EXTRACTOR_BROKEN },
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = { onRetry(state.videoId) }) { Text(stringResource(R.string.retry)) }
-                        if (!state.reason.retryable) {
-                            Text(
-                                stringResource(R.string.retry_unlikely),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                            )
-                        }
-                    }
-                }
-
-                is DownloadState.Cancelled -> {
-                    Text(stringResource(R.string.cancelled))
-                    OutlinedButton(onClick = { onRetry(state.videoId) }) { Text(stringResource(R.string.retry)) }
-                }
-
-                DownloadState.Idle -> Unit
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FileButtons(saved: SavedAudio, actions: MainActions) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { actions.onPlay(saved) }) { Text(stringResource(R.string.play)) }
-        OutlinedButton(onClick = { actions.onShare(saved) }) { Text(stringResource(R.string.share)) }
-        OutlinedButton(onClick = { actions.onOpenFolder(saved) }) { Text(stringResource(R.string.open_folder)) }
-    }
-}
-
-/**
- * What a single link produces: audio, video or both - equal choices. With neither selected the
- * download button is disabled and a hint says why. The quality chips only matter for the video.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FormatChooser(
-    enabled: Boolean,
-    audioFormat: AudioFormat,
-    audio: Boolean,
-    video: Boolean,
-    quality: VideoQuality,
-    onAudio: (Boolean) -> Unit,
-    onVideo: (Boolean) -> Unit,
-    onQuality: (VideoQuality) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val audioHint = when (audioFormat) {
-            AudioFormat.M4A -> R.string.format_audio_hint
-            AudioFormat.OPUS -> R.string.format_audio_hint_opus
-            AudioFormat.MP3 -> R.string.format_audio_hint_mp3
-        }
-        FormatRow(
-            stringResource(R.string.format_audio, audioFormat.label),
-            stringResource(audioHint) + " " + stringResource(R.string.format_change_hint),
-            audio, enabled, onAudio,
-        )
-        FormatRow(stringResource(R.string.format_video), stringResource(R.string.format_video_hint), video, enabled, onVideo)
-        if (video) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 48.dp)) {
-                VideoQuality.entries.forEach { option ->
-                    FilterChip(
-                        selected = option == quality,
-                        onClick = { onQuality(option) },
-                        enabled = enabled,
-                        label = { Text(option.label) },
-                    )
-                }
-            }
-        }
-        if (!audio && !video) {
-            Text(stringResource(R.string.format_none), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-    }
-}
-
-@Composable
-private fun FormatRow(title: String, hint: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-internal fun PhaseHeader(title: String, subtitle: String) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun CancelRow(onCancel: () -> Unit) {
-    TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
 }
 
 private fun clipboardText(context: Context): String? {

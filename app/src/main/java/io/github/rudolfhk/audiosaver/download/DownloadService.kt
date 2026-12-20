@@ -9,7 +9,6 @@ import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import io.github.rudolfhk.audiosaver.audioSaverApp
 import io.github.rudolfhk.audiosaver.core.engine.FailureReason
-import io.github.rudolfhk.audiosaver.core.link.VideoId
 import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.ItemStatus
@@ -19,15 +18,22 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 
 /**
- * Foreground service (type dataSync) that runs one single-song download or one batch from a mix/album. Being in the foreground is what keeps a multi-minute download alive when the user leaves the app
- * or the screen turns off; the notification mirrors the in-app progress and offers Cancel.
+ * Foreground service (type dataSync) that works through the [DownloadController]'s queue: one
+ * single video or one mix/album batch at a time, then the next, until nothing is left. Being in the
+ * foreground keeps multi-minute downloads alive when the user leaves the app or the screen turns
+ * off; the notification mirrors the progress and offers Cancel (for the current download only).
+ *
+ * The service stays in the foreground between queued downloads: Android 12+ wouldn't let it be
+ * started again from the background.
  */
 class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var job: Job? = null
+    private var loop: Job? = null
+    private var lastStartId = 0
     @Volatile private var timedOut = false
     private lateinit var notifications: DownloadNotifications
 
@@ -39,83 +45,95 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val controller = audioSaverApp.controller
         when (intent?.action) {
-            ACTION_CANCEL -> {
-                job?.cancel() ?: stopSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_START -> {
-                val videoId = intent.getStringExtra(EXTRA_VIDEO_ID)?.takeIf { VideoId.isValid(it) }?.let { VideoId.of(it) }
+            ACTION_CANCEL -> if (loop?.isActive == true) controller.cancel() else stopSelf(startId)
+            ACTION_RUN -> {
                 // Every startForegroundService() must be answered by startForeground() within seconds,
-                // even for a request we're about to ignore, or the system kills the app.
+                // even when the loop below is already running and will simply pick the new work up.
                 ServiceCompat.startForeground(
                     this,
                     DownloadNotifications.PROGRESS_ID,
-                    notifications.progress(controller.state.value.takeIf { it.isActive } ?: videoId?.let { DownloadState.Resolving(it) }),
+                    currentNotification(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
                 )
-                if (job?.isActive == true) return START_NOT_STICKY
-                if (videoId == null) {
-                    finish(controller.state.value)
-                    return START_NOT_STICKY
+                if (loop?.isActive != true) {
+                    timedOut = false
+                    loop = scope.launch { runQueue() }
                 }
-                timedOut = false
-                // The full options (format, trim, ...) are handed over by the controller, which set
-                // them just before starting the service.
-                val options = controller.runningOptions
-                job = scope.launch {
-                    try {
-                        controller.pipeline.run(videoId, options = options) { reported ->
-                            val state = if (reported is DownloadState.Cancelled && timedOut) {
-                                DownloadState.Failed(
-                                    videoId,
-                                    FailureReason.DOWNLOAD_FAILED,
-                                    TIME_LIMIT_MESSAGE,
-                                )
-                            } else {
-                                reported
-                            }
-                            controller.publish(state)
-                            if (state.isActive && shouldNotify((state as? DownloadState.Processing)?.step ?: state::class)) notifications.updateProgress(state)
-                        }
-                    } finally {
-                        finish(controller.state.value)
-                    }
-                }.also(controller::attach)
             }
-            ACTION_START_BATCH -> {
-                ServiceCompat.startForeground(
-                    this,
-                    DownloadNotifications.PROGRESS_ID,
-                    notifications.batchProgress(controller.batch.value),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-                )
-                if (job?.isActive == true) return START_NOT_STICKY
-                val pending = controller.takePendingBatch()
-                if (pending == null) {
-                    finish(controller.state.value)
-                    return START_NOT_STICKY
-                }
-                timedOut = false
-                job = scope.launch {
-                    try {
-                        val (request, options) = pending
-                        controller.batchDownloader.run(request, options) { reported ->
-                            val state = if (reported.finished && timedOut) withTimeLimitReason(reported) else reported
-                            controller.publishBatch(state)
-                            val active = (state.items.getOrNull(state.activeIndex)?.status as? ItemStatus.Active)?.progress
-                            if (!state.finished && shouldNotify(state.activeIndex to active?.let { it::class })) notifications.updateBatchProgress(state)
-                        }
-                    } finally {
-                        finishBatch(controller.batch.value)
-                    }
-                }.also(controller::attach)
-            }
-            else -> stopSelf()
+            else -> stopSelf(startId)
         }
         // If the OS kills us anyway, don't restart with a null intent: the user can just retry.
         return START_NOT_STICKY
+    }
+
+    private fun currentNotification() = with(audioSaverApp.controller) {
+        val waitingCount = waiting.value.size
+        val batch = batch.value
+        if (batch?.isActive == true) {
+            notifications.batchProgress(batch, waitingCount)
+        } else {
+            notifications.progress(state.value.takeIf { it.isActive }, waitingCount)
+        }
+    }
+
+    private suspend fun runQueue() {
+        val controller = audioSaverApp.controller
+        try {
+            while (true) {
+                val work = controller.takeNext() ?: break
+                notifications.update(currentNotification())
+                // A child job per download: Cancel stops this one, the loop goes on with the next.
+                supervisorScope {
+                    val job = launch {
+                        when (work) {
+                            is Work.Single -> runSingle(work)
+                            is Work.Batch -> runBatch(work)
+                        }
+                    }
+                    controller.attach(job)
+                    job.join()
+                }
+                when (work) {
+                    is Work.Single -> notifications.result(controller.state.value)
+                    is Work.Batch -> controller.batch.value?.let(notifications::batchResult)
+                }
+            }
+        } finally {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            // Only if no newer start arrived meanwhile (work added just as the queue ran dry): that
+            // start is then delivered to this instance and begins a new loop.
+            stopSelf(lastStartId)
+        }
+    }
+
+    private suspend fun runSingle(work: Work.Single) {
+        val controller = audioSaverApp.controller
+        controller.pipeline.run(work.videoId, options = work.options) { reported ->
+            val state = if (reported is DownloadState.Cancelled && timedOut) {
+                DownloadState.Failed(work.videoId, FailureReason.DOWNLOAD_FAILED, TIME_LIMIT_MESSAGE)
+            } else {
+                reported
+            }
+            controller.publish(state)
+            if (state.isActive && shouldNotify((state as? DownloadState.Processing)?.step ?: state::class)) {
+                notifications.updateProgress(state, controller.waiting.value.size)
+            }
+        }
+    }
+
+    private suspend fun runBatch(work: Work.Batch) {
+        val controller = audioSaverApp.controller
+        controller.batchDownloader.run(work.request, work.options) { reported ->
+            val state = if (reported.finished && timedOut) withTimeLimitReason(reported) else reported
+            controller.publishBatch(state)
+            val active = (state.items.getOrNull(state.activeIndex)?.status as? ItemStatus.Active)?.progress
+            if (!state.finished && shouldNotify(state.activeIndex to active?.let { it::class })) {
+                notifications.updateBatchProgress(state, controller.waiting.value.size)
+            }
+        }
     }
 
     private var lastNotifiedAt = 0L
@@ -135,18 +153,6 @@ class DownloadService : Service() {
         return true
     }
 
-    private fun finish(finalState: DownloadState) {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        notifications.result(finalState)
-        stopSelf()
-    }
-
-    private fun finishBatch(finalState: BatchState?) {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        finalState?.let(notifications::batchResult)
-        stopSelf()
-    }
-
     /** Songs the OS cut off are failures with a reason, not something the user cancelled. */
     private fun withTimeLimitReason(state: BatchState): BatchState = state.copy(
         items = state.items.map {
@@ -158,10 +164,14 @@ class DownloadService : Service() {
         },
     )
 
-    /** Android 15+: dataSync services get ~6 h/day. A single song never gets close, but honour it. */
+    /** Android 15+: dataSync services get ~6 h/day. Stop the current download and drop the queue. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         timedOut = true
-        job?.cancel() ?: finish(audioSaverApp.controller.state.value)
+        val controller = audioSaverApp.controller
+        val dropped = controller.abandonQueue()
+        if (dropped > 0) notifications.queueDropped(dropped)
+        controller.cancel()
+        if (loop?.isActive != true) stopSelf()
     }
 
     override fun onDestroy() {
@@ -171,21 +181,13 @@ class DownloadService : Service() {
 
     companion object {
         private const val NOTIFY_INTERVAL_MS = 500L
-        private const val ACTION_START = "io.github.rudolfhk.audiosaver.START"
-        private const val ACTION_START_BATCH = "io.github.rudolfhk.audiosaver.START_BATCH"
+        private const val ACTION_RUN = "io.github.rudolfhk.audiosaver.RUN"
         private const val TIME_LIMIT_MESSAGE =
             "Android stopped the background download (foreground-service time limit reached)."
         const val ACTION_CANCEL = "io.github.rudolfhk.audiosaver.CANCEL"
-        private const val EXTRA_VIDEO_ID = "videoId"
 
-        fun startIntent(context: Context, videoId: VideoId): Intent =
-            Intent(context, DownloadService::class.java)
-                .setAction(ACTION_START)
-                .putExtra(EXTRA_VIDEO_ID, videoId.value)
-
-        /** The batch itself is handed over through [DownloadController]; it can be too big for an Intent. */
-        fun startBatchIntent(context: Context): Intent =
-            Intent(context, DownloadService::class.java).setAction(ACTION_START_BATCH)
+        /** Starts working through the controller's queue (or does nothing new if already at it). */
+        fun runIntent(context: Context): Intent = Intent(context, DownloadService::class.java).setAction(ACTION_RUN)
 
         fun cancelIntent(context: Context): Intent =
             Intent(context, DownloadService::class.java).setAction(ACTION_CANCEL)

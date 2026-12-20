@@ -83,6 +83,16 @@ class WebmOpusRemuxerTest {
         assertTrue(streams.containsAll(listOf("mjpeg", "400")), "cover not found: $streams")
     }
 
+    @Test fun `release date, label and copyright`() {
+        val out = File(tmp.root, "topic.opus")
+        WebmOpusRemuxer.remux(webm(), out, metadata.copy(year = 1987, releaseDate = "1987-11-12", label = "Sony Music UK", copyright = "℗ 1987 Sony Music UK"))
+        val tags = FfmpegTools.probeTags(out, "stream_tags")
+        assertEquals("1987-11-12", tags["date"], "$tags")
+        assertEquals("Sony Music UK", tags["label"], "$tags")
+        assertEquals("Sony Music UK", tags["organization"], "$tags")
+        assertEquals("℗ 1987 Sony Music UK", tags["copyright"], "$tags")
+    }
+
     @Test fun `a cover too big for one ogg page spans several`() {
         val out = File(tmp.root, "bigcover.opus")
         WebmOpusRemuxer.remux(webm(), out, metadata.copy(cover = cover(1400)))

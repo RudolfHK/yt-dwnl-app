@@ -49,6 +49,19 @@ class HistoryLog(private val file: File, private val maxEntries: Int = 1000) {
         _entries.value = emptyList()
     }
 
+    /** Takes one entry out of the history (the file is rewritten); false if it wasn't there. */
+    suspend fun remove(entry: HistoryEntry): Boolean = mutex.withLock {
+        ensureLoaded()
+        val index = _entries.value.indexOf(entry)
+        if (index < 0) return@withLock false
+        _entries.value = _entries.value.toMutableList().apply { removeAt(index) }
+        rewrite()
+        true
+    }
+
+    /** The title this video had in its newest entry, e.g. to name it in the download queue. */
+    fun lastTitle(videoId: String): String? = _entries.value.firstOrNull { it.videoId == videoId }?.title
+
     /** The newest entry in which this video was saved (any format), for the "already saved" hint. */
     fun lastSaved(videoId: String): HistoryEntry? =
         _entries.value.firstOrNull { it.videoId == videoId && it.status != HistoryStatus.FAILED }

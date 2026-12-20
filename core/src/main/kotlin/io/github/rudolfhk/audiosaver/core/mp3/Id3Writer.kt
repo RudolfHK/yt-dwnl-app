@@ -28,6 +28,11 @@ object Id3Writer {
         text("TPE2", metadata.albumArtist ?: metadata.artist)
         text("TALB", metadata.album)
         text("TYER", metadata.year?.toString())
+        // v2.3 keeps the day and month apart from the year, as DDMM.
+        text("TDAT", metadata.releaseDate?.let(ISO_DATE::matchEntire)?.let { it.groupValues[3] + it.groupValues[2] })
+        text("TPUB", metadata.label)
+        // TCOP must start with the year and a space: "1987 Label", without the ℗.
+        text("TCOP", metadata.copyright?.removePrefix("℗")?.trim()?.takeIf { Regex("""^\d{4} """).containsMatchIn(it) })
         text("TRCK", metadata.trackNumber?.let { n -> metadata.trackTotal?.let { "$n/$it" } ?: "$n" })
         metadata.comment?.let { frame("COMM", byteArrayOf(1) + "eng".toByteArray(Charsets.ISO_8859_1) + utf16("") + byteArrayOf(0, 0) + utf16(it)) }
         metadata.replayGain?.let { rg ->
@@ -53,6 +58,8 @@ object Id3Writer {
             field(metadata.title, 30) + field(metadata.artist, 30) + field(metadata.album, 30) +
             field(metadata.year?.toString(), 4) + field(null, 28) + byteArrayOf(0, (metadata.trackNumber ?: 0).coerceIn(0, 255).toByte(), -1)
     }
+
+    private val ISO_DATE = Regex("""^(\d{4})-(\d{2})-(\d{2})$""")
 
     /** UTF-16 with a byte-order mark, as ID3v2.3 encoding 1 requires. */
     private fun utf16(text: String) = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + text.toByteArray(Charsets.UTF_16LE)

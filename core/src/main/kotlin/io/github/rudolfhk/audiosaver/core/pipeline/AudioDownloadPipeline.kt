@@ -11,11 +11,14 @@ import io.github.rudolfhk.audiosaver.core.engine.FailureReason
 import io.github.rudolfhk.audiosaver.core.engine.ResolvedAudio
 import io.github.rudolfhk.audiosaver.core.engine.VideoStreamSource
 import io.github.rudolfhk.audiosaver.core.link.VideoId
+import io.github.rudolfhk.audiosaver.core.subtitle.SubtitleChooser
+import io.github.rudolfhk.audiosaver.core.subtitle.SubtitleConverter
 import io.github.rudolfhk.audiosaver.core.tag.CoverArt
 import io.github.rudolfhk.audiosaver.core.tag.CoverGeometry
 import io.github.rudolfhk.audiosaver.core.tag.Mp4Tagger
 import io.github.rudolfhk.audiosaver.core.tag.ParsedTitle
 import io.github.rudolfhk.audiosaver.core.tag.TitleParser
+import io.github.rudolfhk.audiosaver.core.tag.TopicDescription
 import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
 import io.github.rudolfhk.audiosaver.core.video.DashMp4Muxer
 import io.github.rudolfhk.audiosaver.core.video.MuxException
@@ -31,7 +34,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-enum class MediaKind { AUDIO, VIDEO }
+enum class MediaKind {
+    AUDIO,
+    VIDEO,
+
+    /** A .srt that belongs next to a video. */
+    SUBTITLE,
+}
 
 /** Where finished files go. On Android this is MediaStore (Music/ or Movies/); in tests a plain directory. */
 interface AudioSink {
@@ -85,6 +94,10 @@ sealed interface VideoResult {
         val warning: String?,
         /** With "parallel chunk downloads" on: how the connections were used and what they gained. */
         val connections: ConnectionReport? = null,
+        /** The .srt saved next to the video, when subtitles were asked for and found. */
+        val subtitles: SavedAudio? = null,
+        /** Why no .srt was saved although subtitles were asked for. */
+        val subtitleNote: String? = null,
     ) : VideoResult
     data class Failed(val reason: FailureReason, val detail: String) : VideoResult
 }
@@ -308,8 +321,9 @@ class AudioDownloadPipeline(
                         videoProgress.flush()
                         onState(DownloadState.Merging(videoId, metadata.title))
                         // Videos get the thumbnail in its own 16:9 shape, songs the square.
-                        saveVideo(metadata.copy(replayGain = null, cover = covers?.picture ?: metadata.cover), video, audioForVideo, rawVideo, merged, taggedVideo)
+                        val savedVideo = saveVideo(metadata.copy(replayGain = null, cover = covers?.picture ?: metadata.cover), video, audioForVideo, rawVideo, merged, taggedVideo)
                             .copy(connections = connectionReport)
+                        if (processing.subtitles) withSubtitles(savedVideo, audio, processing.subtitleLanguages, metadata) else savedVideo
                     } catch (e: Exception) {
                         if (e is CancellationException || !currentCoroutineContext().isActive) throw e
                         // The audio is already saved: report the video's own failure next to it.
@@ -453,21 +467,51 @@ class AudioDownloadPipeline(
         return saved
     }
 
+    /**
+     * Saves the best caption track as "<video name>.<language>.srt" next to the video, so players
+     * pick it up. Best effort: a missing or broken caption never costs the saved video.
+     */
+    private suspend fun withSubtitles(video: VideoResult.Saved, audio: ResolvedAudio, languages: List<String>, metadata: TrackMetadata): VideoResult.Saved {
+        val track = SubtitleChooser.choose(audio.subtitles, languages)
+            ?: return video.copy(subtitleNote = "This video has no subtitles.")
+        return try {
+            val text = downloader.fetchBytes(track.url, maxBytes = MAX_SUBTITLE_BYTES).toString(Charsets.UTF_8)
+            val cues = withContext(Dispatchers.Default) { SubtitleConverter.parse(text, track.format) }
+            if (cues.isEmpty()) return video.copy(subtitleNote = "YouTube sent the ${track.languageCode} subtitles without any text.")
+            val file = File(workDir, "${audio.videoId}.srt")
+            withContext(Dispatchers.IO) {
+                // With a byte order mark: TVs and older players then read accents and other scripts right.
+                file.writeBytes(UTF8_BOM + SubtitleConverter.toSrt(cues).toByteArray(Charsets.UTF_8))
+            }
+            val language = track.languageCode.filter { it.isLetterOrDigit() || it == '-' }.ifEmpty { "und" }
+            val name = video.saved.displayName.substringBeforeLast('.') + ".$language.srt"
+            video.copy(subtitles = saveVerified(file, name, SRT_MIME, metadata, null, MediaKind.SUBTITLE))
+        } catch (e: Exception) {
+            if (e is CancellationException || !currentCoroutineContext().isActive) throw e
+            video.copy(subtitleNote = "Subtitles not saved: " + ((e as? AudioSaveException)?.detail ?: "${e::class.java.simpleName}: ${e.message}"))
+        }
+    }
+
     private fun metadataFor(audio: ResolvedAudio, context: TrackContext, processing: Processing): TrackMetadata {
         val (artist, title) = if (processing.smartTitles) {
             TitleParser.parse(audio.title, audio.channel ?: audio.uploader)
         } else {
             ParsedTitle(audio.uploader, audio.title)
         }
+        // Label uploads ("Artist - Topic") describe the release: album, label, release date.
+        val topic = TopicDescription.parse(audio.description)
         return TrackMetadata(
             title = title,
             artist = artist,
-            year = audio.uploadYear,
+            year = topic?.year ?: audio.uploadYear,
             comment = audio.videoId.watchUrl,
-            album = context.album,
+            album = context.album ?: topic?.album,
             albumArtist = context.albumArtist,
             trackNumber = context.trackNumber,
             trackTotal = context.trackTotal,
+            releaseDate = topic?.releaseDate,
+            label = topic?.label,
+            copyright = topic?.copyright,
         )
     }
 
@@ -486,6 +530,9 @@ class AudioDownloadPipeline(
 
     companion object {
         const val VIDEO_MIME = "video/mp4"
+        const val SRT_MIME = "application/x-subrip"
+        private const val MAX_SUBTITLE_BYTES = 4 * 1024 * 1024
+        private val UTF8_BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
         private const val COVER_SIZE = 720
         private const val VIDEO_COVER_WIDTH = 1280
         private const val COVER_ATTEMPTS = 3

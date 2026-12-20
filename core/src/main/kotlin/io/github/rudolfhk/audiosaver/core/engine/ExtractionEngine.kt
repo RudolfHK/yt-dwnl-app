@@ -2,6 +2,7 @@ package io.github.rudolfhk.audiosaver.core.engine
 
 import io.github.rudolfhk.audiosaver.core.link.CollectionRef
 import io.github.rudolfhk.audiosaver.core.link.VideoId
+import io.github.rudolfhk.audiosaver.core.subtitle.SubtitleTrack
 
 /**
  * The single seam between the app and whatever library currently knows how to talk to YouTube.
@@ -71,6 +72,10 @@ data class ResolvedAudio(
     val channel: String? = null,
     /** Video thumbnails, any order; the largest becomes the cover art. */
     val thumbnails: List<Thumbnail> = emptyList(),
+    /** The video description as plain text; null if the engine has none. Topic uploads carry album facts here. */
+    val description: String? = null,
+    /** Caption tracks the video offers; only fetched when the user wants subtitles. */
+    val subtitles: List<SubtitleTrack> = emptyList(),
 )
 
 data class Thumbnail(val url: String, val width: Int, val height: Int)

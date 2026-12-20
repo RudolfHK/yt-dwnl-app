@@ -63,6 +63,7 @@
     <string name="video_only_prefix">Video · %1$s</string>
     <string name="video_saved_title">Video saved (%1$dp)</string>
     <string name="retry_video">Retry video</string>
+    <string name="subtitles_saved">Subtitles: %1$s in %2$s</string>
     <string name="retry_unlikely">Retrying is unlikely to help.</string>
     <string name="notification_video_done">%1$dp video in %2$s</string>
     <string name="notification_video_failed">video failed: %1$s</string>
@@ -99,6 +100,8 @@
         <string name="info_close">Close</string>
     <string name="menu_button">Menu</string>
     <string name="about_menu">About</string>
+    <string name="drawer_close">Close menu</string>
+    <string name="drawer_download">Download</string>
     <string name="drawer_tagline">Songs and videos from YouTube links</string>
     <string name="drawer_settings_changed" tools:ignore="PluralsCandidate">%1$d changed</string>
     <string name="help_title">Help</string>
@@ -202,7 +205,13 @@
     <string name="settings_only_new">Only new songs</string>
     <string name="settings_only_new_hint">When re-opening a playlist, only songs not already saved (per the history) are ticked.</string>
     <string name="settings_section_downloads">Downloads and updates</string>
-    <string name="settings_section_downloads_sub">Speed and staying up to date</string>
+    <string name="settings_section_downloads_sub">Sharing, speed and staying up to date</string>
+    <string name="settings_quick_share">Quick save when sharing</string>
+    <string name="settings_quick_share_hint">Sharing a video from YouTube opens a small sheet: pick audio or video, tap Download, keep watching. Mixes and playlists open the app.</string>
+    <string name="settings_section_video">Videos</string>
+    <string name="settings_section_video_sub">Extras for saved MP4 files</string>
+    <string name="settings_subtitles">Save subtitles</string>
+    <string name="settings_subtitles_hint">Saves the captions as a .srt file next to the video, so players show them. Prefers captions written by people, in your phone\'s language, then English.</string>
     <string name="settings_parallel">Parallel chunk downloads</string>
     <string name="settings_parallel_hint">Downloads big video files over up to 3 connections at once. The progress shows how many are in use and how much faster it is. Falls back to one connection if YouTube limits it.</string>
     <string name="settings_updates">Check for updates</string>
@@ -231,4 +240,27 @@
     <string name="technical_details_hide">Hide technical details</string>
     <string name="video_failed_header">The audio was saved, but the video failed</string>
     <string name="not_attempted">Not attempted, the batch stopped: %1$s</string>
+
+    <!-- Download queue -->
+    <plurals name="notification_waiting">
+        <item quantity="one">1 waiting</item>
+        <item quantity="other">%1$d waiting</item>
+    </plurals>
+    <plurals name="notification_queue_dropped_title">
+        <item quantity="one">1 queued download was not started</item>
+        <item quantity="other">%1$d queued downloads were not started</item>
+    </plurals>
+    <string name="notification_queue_dropped_text">Android stopped the downloads after its time limit. Open the app to add them again.</string>
+    <string name="queue_title" tools:ignore="PluralsCandidate">Up next (%1$d)</string>
+    <string name="queue_hint">Starts on its own when the current download is done.</string>
+    <string name="queue_clear">Clear queue</string>
+    <string name="queue_remove">Remove from the queue</string>
+    <string name="queue_format_audio">Audio</string>
+    <string name="queue_format_video">Video · %1$s</string>
+    <string name="queue_format_both">Audio + video · %1$s</string>
+    <string name="add_to_queue">Add to queue</string>
+    <string name="queue_added">Added to the queue (number %1$d)</string>
+    <string name="queue_duplicate">Already in the queue or downloading</string>
+    <string name="queue_busy_lists">Lists can start when the current downloads are done.</string>
+    <string name="queue_batch_running">A list is downloading. New links can be added when it is done.</string>
 </resources>

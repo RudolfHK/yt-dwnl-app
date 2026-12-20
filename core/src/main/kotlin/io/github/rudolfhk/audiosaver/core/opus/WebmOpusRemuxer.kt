@@ -98,10 +98,14 @@ object WebmOpusRemuxer {
             add("ARTIST", metadata.artist)
             add("ALBUMARTIST", metadata.albumArtist ?: metadata.artist)
             add("ALBUM", metadata.album)
-            add("DATE", metadata.year?.toString())
+            add("DATE", metadata.dateText)
             add("TRACKNUMBER", metadata.trackNumber?.toString())
             add("TRACKTOTAL", metadata.trackTotal?.toString())
             add("COMMENT", metadata.comment)
+            // Vorbis comments name the label ORGANIZATION; most players and taggers read LABEL.
+            add("LABEL", metadata.label)
+            add("ORGANIZATION", metadata.label)
+            add("COPYRIGHT", metadata.copyright)
             // RFC 7845: Ogg Opus uses R128_TRACK_GAIN (relative to -23 LUFS), never REPLAYGAIN_*.
             add("R128_TRACK_GAIN", metadata.replayGain?.r128TrackGain?.toString())
             metadata.cover?.let { cover -> add("METADATA_BLOCK_PICTURE", Base64.getEncoder().encodeToString(flacPicture(cover.jpeg, cover.width, cover.height))) }

@@ -37,7 +37,8 @@ internal class DownloadNotifications(private val context: Context) {
         )
     }
 
-    fun progress(state: DownloadState?): Notification {
+    /** [waiting]: single videos queued behind this one, shown next to the app name. */
+    fun progress(state: DownloadState?, waiting: Int = 0): Notification {
         val builder = base()
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -61,7 +62,8 @@ internal class DownloadNotifications(private val context: Context) {
                 }
                 val withSpeed = listOfNotNull(text, transferText(context, state.bytesPerSecond, state.secondsLeft)).joinToString(" · ")
                 // Parallel chunks in use: say so where the app name is ("3 connections").
-                state.connections?.takeIf { it.connections > 1 }?.let { builder.setSubText(context.getString(R.string.notification_connections, it.connections)) }
+                val connections = state.connections?.takeIf { it.connections > 1 }?.let { context.getString(R.string.notification_connections, it.connections) }
+                listOfNotNull(connections, waitingText(waiting)).joinToString(" · ").ifEmpty { null }?.let(builder::setSubText)
                 builder.setContentText(
                     when {
                         state.videoOnly -> context.getString(R.string.video_only_prefix, withSpeed)
@@ -84,10 +86,26 @@ internal class DownloadNotifications(private val context: Context) {
             }
             else -> builder.setContentTitle(context.getString(R.string.phase_resolving)).setProgress(0, 0, true)
         }
+        if (state !is DownloadState.Downloading) waitingText(waiting)?.let(builder::setSubText)
         return builder.build()
     }
 
-    fun updateProgress(state: DownloadState) = notify(PROGRESS_ID, progress(state))
+    private fun waitingText(waiting: Int): String? =
+        waiting.takeIf { it > 0 }?.let { context.resources.getQuantityString(R.plurals.notification_waiting, it, it) }
+
+    fun updateProgress(state: DownloadState, waiting: Int = 0) = notify(PROGRESS_ID, progress(state, waiting))
+
+    fun update(notification: Notification) = notify(PROGRESS_ID, notification)
+
+    /** Android's time limit stopped the downloads: say what happened to the ones still waiting. */
+    fun queueDropped(count: Int) = notify(
+        QUEUE_DROPPED_ID,
+        base()
+            .setContentTitle(context.resources.getQuantityString(R.plurals.notification_queue_dropped_title, count, count))
+            .setContentText(context.getString(R.string.notification_queue_dropped_text))
+            .setAutoCancel(true)
+            .build(),
+    )
 
     fun result(state: DownloadState) {
         val notification = when (state) {
@@ -120,11 +138,13 @@ internal class DownloadNotifications(private val context: Context) {
             }
             else -> return // cancelled by the user, or nothing happened: no need to tell them
         }
-        notify(RESULT_ID, notification)
+        // One result per video: queued downloads finishing one after another don't replace each other.
+        val videoId = (state as? DownloadState.Done)?.videoId ?: (state as DownloadState.Failed).videoId
+        notify(RESULT_ID_BASE + (videoId.value.hashCode() and 0xFFFF), notification)
     }
 
     /** "Song 3 of 12": overall bar = finished songs plus the current song's fraction. */
-    fun batchProgress(state: BatchState?): Notification {
+    fun batchProgress(state: BatchState?, waiting: Int = 0): Notification {
         val builder = base()
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -141,7 +161,7 @@ internal class DownloadNotifications(private val context: Context) {
         return builder
             .setContentTitle(context.getString(R.string.batch_progress, position.coerceAtMost(state.total), state.total))
             .setContentText(listOfNotNull(active?.entry?.item?.title ?: state.title, current?.let(::shortPhase)).joinToString(" · "))
-            .setSubText(state.title)
+            .setSubText(listOfNotNull(state.title, waitingText(waiting)).joinToString(" · "))
             .setProgress(1000, overall, false)
             .build()
     }
@@ -156,13 +176,13 @@ internal class DownloadNotifications(private val context: Context) {
         else -> null
     }
 
-    fun updateBatchProgress(state: BatchState) = notify(PROGRESS_ID, batchProgress(state))
+    fun updateBatchProgress(state: BatchState, waiting: Int = 0) = notify(PROGRESS_ID, batchProgress(state, waiting))
 
     fun batchResult(state: BatchState) {
         if (state.savedCount == 0 && state.failedCount == 0) return // cancelled before anything happened
         val summary: String = context.getString(R.string.batch_summary, state.savedCount, state.failedCount)
         notify(
-            RESULT_ID,
+            BATCH_RESULT_ID,
             base()
                 .setContentTitle(state.title)
                 .setContentText(summary)
@@ -202,6 +222,8 @@ internal class DownloadNotifications(private val context: Context) {
     companion object {
         const val CHANNEL_ID = "downloads"
         const val PROGRESS_ID = 1
-        private const val RESULT_ID = 2
+        private const val BATCH_RESULT_ID = 2
+        private const val QUEUE_DROPPED_ID = 3
+        private const val RESULT_ID_BASE = 0x10000
     }
 }

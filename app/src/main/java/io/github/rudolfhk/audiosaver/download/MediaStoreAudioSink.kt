@@ -19,7 +19,7 @@ import java.io.IOException
 
 /**
  * Saves into the shared Music collection (Music/MediaKeep, or Music/MediaKeep/<Album>) - or, for the
- * optional MP4, the Video collection (Movies/MediaKeep) - via MediaStore - no storage permission
+ * optional MP4 and its .srt, Movies/MediaKeep - via MediaStore - no storage permission
  * needed on API 29+. The entry is created with IS_PENDING=1 so other apps never see a half-written
  * file, and on any failure or cancel the entry is deleted again.
  */
@@ -37,22 +37,20 @@ class MediaStoreAudioSink(context: Context) : AudioSink {
     ): SavedAudio =
         withContext(Dispatchers.IO) {
             // subfolder is already sanitised by the pipeline (album names can contain anything)
-            val base = if (kind == MediaKind.VIDEO) VIDEO_RELATIVE_PATH else RELATIVE_PATH
+            val base = if (kind == MediaKind.AUDIO) RELATIVE_PATH else VIDEO_RELATIVE_PATH
             val relativePath = subfolder?.let { "$base/$it" } ?: base
-            // Videos go to the Video collection (Movies/), so galleries list them; still no permission needed.
-            val collection = if (kind == MediaKind.VIDEO) {
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            } else {
-                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            }
             val pending = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val uri = resolver.insert(collection, pending)
-                ?: throw IOException("MediaStore refused to create \"$displayName\" in $relativePath")
+            val uri = when (kind) {
+                MediaKind.AUDIO -> resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
+                // Videos go to the Video collection (Movies/), so galleries list them; still no permission needed.
+                MediaKind.VIDEO -> resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
+                MediaKind.SUBTITLE -> insertSubtitle(pending)
+            } ?: throw IOException("MediaStore refused to create \"$displayName\" in $relativePath")
             try {
                 copyInto(uri, file)
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
@@ -62,6 +60,22 @@ class MediaStoreAudioSink(context: Context) : AudioSink {
                 throw e
             }
         }
+
+    /**
+     * A .srt belongs next to its video (Movies/MediaKeep), where players look for it. Android
+     * accepts it there through the Files collection (checked on API 29 and 35 by the device tests).
+     * Should a phone refuse, it goes to Download/MediaKeep instead, which takes any file.
+     */
+    private fun insertSubtitle(pending: ContentValues): Uri? {
+        val nextToVideo = try {
+            resolver.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        if (nextToVideo != null) return nextToVideo
+        pending.put(MediaStore.MediaColumns.RELATIVE_PATH, SUBTITLE_FALLBACK_PATH)
+        return resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
+    }
 
     private suspend fun copyInto(uri: Uri, file: File) {
         val out = resolver.openOutputStream(uri, "w") ?: throw IOException("Couldn't open $uri for writing")
@@ -107,5 +121,6 @@ class MediaStoreAudioSink(context: Context) : AudioSink {
         const val FOLDER = "MediaKeep"
         val RELATIVE_PATH: String = "${Environment.DIRECTORY_MUSIC}/$FOLDER"
         val VIDEO_RELATIVE_PATH: String = "${Environment.DIRECTORY_MOVIES}/$FOLDER"
+        val SUBTITLE_FALLBACK_PATH: String = "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER"
     }
 }

@@ -70,6 +70,16 @@ class Mp3ExporterTest {
         assertEquals(3, tail[126].toInt())
     }
 
+    @Test fun `release date, label and copyright as id3 frames`() {
+        val out = File(tmp.root, "topic.mp3")
+        Mp3Exporter.export(source(seconds = 1), FfmpegPcmDecoder(), out, metadata.copy(year = 1987, releaseDate = "1987-11-12", label = "Sony Music UK", copyright = "℗ 1987 Sony Music UK"))
+        val tags = FfmpegTools.probeTags(out, "format_tags")
+        // ffmpeg merges TYER and TDAT (DDMM) into one date.
+        assertEquals("1987-11-12", tags["date"], "$tags")
+        assertEquals("Sony Music UK", tags["publisher"], "$tags")
+        assertEquals("1987 Sony Music UK", tags["copyright"], "$tags")
+    }
+
     @Test fun `mono and exact trimming`() {
         val out = File(tmp.root, "trim.mp3")
         Mp3Exporter.export(source(seconds = 8, channels = 1), FfmpegPcmDecoder(), out, metadata, TimeRange(1_500, 5_500))

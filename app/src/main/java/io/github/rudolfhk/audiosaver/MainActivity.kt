@@ -36,6 +36,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
 import io.github.rudolfhk.audiosaver.core.link.VideoId
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
+import io.github.rudolfhk.audiosaver.core.pipeline.WorkQueue
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import io.github.rudolfhk.audiosaver.ui.AboutDialog
@@ -43,6 +44,7 @@ import io.github.rudolfhk.audiosaver.ui.AppDrawer
 import io.github.rudolfhk.audiosaver.ui.AudioSaverTheme
 import io.github.rudolfhk.audiosaver.ui.DuplicateDialog
 import io.github.rudolfhk.audiosaver.ui.FileActions
+import io.github.rudolfhk.audiosaver.ui.FormatChoice
 import io.github.rudolfhk.audiosaver.ui.FormatPreferences
 import io.github.rudolfhk.audiosaver.ui.GITHUB_URL
 import io.github.rudolfhk.audiosaver.ui.HelpDialog
@@ -50,7 +52,6 @@ import io.github.rudolfhk.audiosaver.ui.HistoryActions
 import io.github.rudolfhk.audiosaver.ui.HistoryScreen
 import io.github.rudolfhk.audiosaver.ui.MainActions
 import io.github.rudolfhk.audiosaver.ui.MainScreen
-import io.github.rudolfhk.audiosaver.ui.MainUiState
 import io.github.rudolfhk.audiosaver.ui.MainViewModel
 import io.github.rudolfhk.audiosaver.ui.MenuEntry
 import io.github.rudolfhk.audiosaver.ui.SettingsScreen
@@ -64,7 +65,7 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 val app = audioSaverApp
-                MainViewModel(app.controller, FormatPreferences(this@MainActivity), app.settings, app.updates)
+                MainViewModel(app.controller, FormatChoice(FormatPreferences(this@MainActivity)), app.settings, app.updates)
             }
         }
     }
@@ -74,7 +75,7 @@ class MainActivity : ComponentActivity() {
         override fun onInputChanged(text: String) = viewModel.onInputChanged(text)
         override fun onDownload() = onDownloadClicked()
         override fun onCancel() = viewModel.cancel()
-        override fun onRetry(videoId: VideoId) = viewModel.retry(this@MainActivity, videoId)
+        override fun onRetry(videoId: VideoId) = announce(viewModel.retry(this@MainActivity, videoId))
         override fun onPlay(saved: SavedAudio) = FileActions.play(this@MainActivity, saved)
         override fun onShare(saved: SavedAudio) = FileActions.share(this@MainActivity, saved)
         override fun onOpenFolder(saved: SavedAudio) = FileActions.openFolder(this@MainActivity, saved)
@@ -85,14 +86,28 @@ class MainActivity : ComponentActivity() {
         override fun onReloadCollection() = viewModel.reloadCollection()
         override fun onRetryFailed() = viewModel.retryFailed(this@MainActivity)
         override fun onDismissBatch() = viewModel.dismissBatch()
-        override fun onSaveAudio(value: Boolean) = viewModel.setSaveAudio(value)
-        override fun onSaveVideo(value: Boolean) = viewModel.setSaveVideo(value)
-        override fun onVideoQuality(quality: VideoQuality) = viewModel.setVideoQuality(quality)
-        override fun onRetryVideo(videoId: VideoId) = viewModel.retryVideo(this@MainActivity, videoId)
+        override fun onSaveAudio(value: Boolean) = viewModel.formats.setAudio(value)
+        override fun onSaveVideo(value: Boolean) = viewModel.formats.setVideo(value)
+        override fun onVideoQuality(quality: VideoQuality) = viewModel.formats.setQuality(quality)
+        override fun onRetryVideo(videoId: VideoId) = announce(viewModel.retryVideo(this@MainActivity, videoId))
         override fun onTrimStart(text: String) = viewModel.setTrimStart(text)
         override fun onTrimEnd(text: String) = viewModel.setTrimEnd(text)
         override fun onOpenUpdate(url: String) = openUrl(url)
         override fun onDismissUpdate(status: UpdateStatus) = viewModel.dismissUpdate(status)
+        override fun onRemoveFromQueue(videoId: VideoId) {
+            viewModel.removeFromQueue(videoId)
+        }
+        override fun onClearQueue() = viewModel.clearQueue()
+    }
+
+    /** A short note when a download didn't start right away. */
+    private fun announce(added: WorkQueue.Added?) {
+        val text = when (added) {
+            is WorkQueue.Added.Waiting -> getString(R.string.queue_added, added.position)
+            WorkQueue.Added.Duplicate -> getString(R.string.queue_duplicate)
+            WorkQueue.Added.StartNow, null -> return
+        }
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
     private fun openUrl(url: String) {
@@ -107,39 +122,24 @@ class MainActivity : ComponentActivity() {
         override fun onClose() = Unit // replaced per layout below
         override fun onPlay(saved: SavedAudio) = FileActions.play(this@MainActivity, saved)
         override fun onOpenFolder(saved: SavedAudio) = FileActions.openFolder(this@MainActivity, saved)
-        override fun onRetry(entry: HistoryEntry) = viewModel.retryFromHistory(this@MainActivity, entry)
+        override fun onRetry(entry: HistoryEntry) = announce(viewModel.retryFromHistory(this@MainActivity, entry))
         override fun onClear() = viewModel.clearHistory()
     }
 
     /** Asked once, on the first download. Declining only hides the notification. */
     private val notificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.startDownload(this) }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { announce(viewModel.startDownload(this)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         setContent {
-            val input by viewModel.input.collectAsStateWithLifecycle()
-            val parsed by viewModel.parsed.collectAsStateWithLifecycle()
-            val target by viewModel.target.collectAsStateWithLifecycle()
-            val justThisSong by viewModel.justThisSong.collectAsStateWithLifecycle()
-            val download by viewModel.download.collectAsStateWithLifecycle()
-            val collection by viewModel.collection.collectAsStateWithLifecycle()
-            val batch by viewModel.batch.collectAsStateWithLifecycle()
-            val saveVideo by viewModel.saveVideo.collectAsStateWithLifecycle()
-            val videoQuality by viewModel.videoQuality.collectAsStateWithLifecycle()
-            val saveAudio by viewModel.saveAudio.collectAsStateWithLifecycle()
-            val alreadySaved by viewModel.alreadySaved.collectAsStateWithLifecycle()
+            val mainState by viewModel.uiState.collectAsStateWithLifecycle()
             val history by viewModel.history.collectAsStateWithLifecycle()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
-            val trimStart by viewModel.trimStart.collectAsStateWithLifecycle()
-            val trimEnd by viewModel.trimEnd.collectAsStateWithLifecycle()
-            val update by viewModel.update.collectAsStateWithLifecycle()
-            val updateHint by viewModel.updateHint.collectAsStateWithLifecycle()
             val pendingReview by viewModel.pendingReview.collectAsStateWithLifecycle()
             val duplicate by viewModel.duplicate.collectAsStateWithLifecycle()
-            val savedByVideo by viewModel.savedByVideo.collectAsStateWithLifecycle()
             var showHistory by rememberSaveable { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showHelp by rememberSaveable { mutableStateOf(false) }
@@ -167,36 +167,39 @@ class MainActivity : ComponentActivity() {
                         onCancelDownload = { viewModel.answerReview(review, null) },
                     )
                 }
-                val mainState = MainUiState(
-                    input, parsed, target, justThisSong, download, collection, batch,
-                    saveVideo = saveVideo,
-                    videoQuality = videoQuality,
-                    saveAudio = saveAudio,
-                    alreadySaved = alreadySaved,
-                    audioFormat = settings.audioFormat,
-                    trimEnabled = settings.manualTrim,
-                    trimStart = trimStart,
-                    trimEnd = trimEnd,
-                    update = update,
-                    updateSummary = update?.let(viewModel::updateSummary),
-                    updateHint = updateHint,
-                    appVersion = viewModel.appVersion,
-                    savedByVideo = savedByVideo,
-                )
                 BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     val twoPane = maxWidth >= TWO_PANE_MIN_WIDTH
                     val openMenu = { scope.launch { drawerState.open() }; Unit }
                     // The side menu: everything that used to crowd the header.
+                    val onMain = !showSettings && !(showHistory && !twoPane)
                     val entries = buildList {
+                        // Back to the main screen from wherever the menu was opened.
+                        add(
+                            MenuEntry(stringResource(R.string.drawer_download), R.drawable.ic_download, selected = onMain) {
+                                showHistory = false
+                                showSettings = false
+                            },
+                        )
                         // On wide screens the history is already shown next to the downloader.
                         if (!twoPane) {
-                            add(MenuEntry(stringResource(R.string.history_title), R.drawable.ic_history, history.size.takeIf { it > 0 }?.toString()) { showHistory = true })
+                            add(
+                                MenuEntry(
+                                    stringResource(R.string.history_title),
+                                    R.drawable.ic_history,
+                                    history.size.takeIf { it > 0 }?.toString(),
+                                    selected = showHistory && !showSettings,
+                                ) {
+                                    showSettings = false
+                                    showHistory = true
+                                },
+                            )
                         }
                         add(
                             MenuEntry(
                                 stringResource(R.string.settings_title),
                                 R.drawable.ic_settings,
                                 settings.changedCount.takeIf { it > 0 }?.let { stringResource(R.string.drawer_settings_changed, it) },
+                                selected = showSettings,
                             ) { showSettings = true },
                         )
                         add(MenuEntry(stringResource(R.string.help_title), R.drawable.ic_help) { showHelp = true })
@@ -256,7 +259,7 @@ class MainActivity : ComponentActivity() {
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND || intent.type?.startsWith("text/") != true) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: return
-        viewModel.onSharedText(text)
+        viewModel.onInputChanged(text)
     }
 
     /** Download button / keyboard "Go": first the "already downloaded?" check, then the download. */
@@ -272,7 +275,7 @@ class MainActivity : ComponentActivity() {
             askedForNotifications = true
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            viewModel.startDownload(this)
+            announce(viewModel.startDownload(this))
         }
     }
 }
