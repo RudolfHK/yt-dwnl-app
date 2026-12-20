@@ -1,0 +1,13 @@
+# Baseline profile for Media Keep's own code (ART profile rules, merged at build time with the
+# profiles that Compose and the other libraries ship). Android compiles these methods ahead of
+# time when the app is installed (Play) or soon after (profileinstaller), so the first start,
+# the share sheet and the first download don't run in the slow interpreter.
+#
+# H = hot, S = used during startup, P = used after startup. Wildcards cover new classes too.
+# Check what lands in the APK: see "Faster start" in the README.
+
+# Every class of the app, the engine glue included, loaded and initialised early.
+Lio/github/rudolfhk/audiosaver/**;
+
+# Every method of the app: screens, ViewModels, the download service and pipeline, the taggers.
+HSPLio/github/rudolfhk/audiosaver/**;->**(**)**

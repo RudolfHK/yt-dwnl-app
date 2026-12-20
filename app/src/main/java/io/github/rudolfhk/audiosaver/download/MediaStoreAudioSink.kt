@@ -3,6 +3,7 @@ package io.github.rudolfhk.audiosaver.download
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import io.github.rudolfhk.audiosaver.core.pipeline.AudioSink
@@ -62,17 +63,20 @@ class MediaStoreAudioSink(context: Context) : AudioSink {
         }
 
     /**
-     * A .srt belongs next to its video (Movies/MediaKeep), where players look for it. Android
-     * accepts it there through the Files collection (checked on API 29 and 35 by the device tests).
-     * Should a phone refuse, it goes to Download/MediaKeep instead, which takes any file.
+     * A .srt belongs next to its video (Movies/MediaKeep), where players look for it. Android 11+
+     * accepts it there through the Files collection. Android 10 only takes non-media files in
+     * Download/ and Documents/, so there it goes to Download/MediaKeep (both checked by
+     * SubtitleOnDeviceTest on API 29 and 35). A phone that refuses Movies/ gets the same fallback.
      */
     private fun insertSubtitle(pending: ContentValues): Uri? {
-        val nextToVideo = try {
-            resolver.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
-        } catch (_: IllegalArgumentException) {
-            null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val nextToVideo = try {
+                resolver.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+            if (nextToVideo != null) return nextToVideo
         }
-        if (nextToVideo != null) return nextToVideo
         pending.put(MediaStore.MediaColumns.RELATIVE_PATH, SUBTITLE_FALLBACK_PATH)
         return resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending)
     }

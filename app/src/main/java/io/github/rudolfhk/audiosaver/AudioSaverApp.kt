@@ -13,6 +13,8 @@ import io.github.rudolfhk.audiosaver.download.TagReviewQueue
 import io.github.rudolfhk.audiosaver.media.BitmapCoverCropper
 import io.github.rudolfhk.audiosaver.media.MediaCodecPcmDecoder
 import io.github.rudolfhk.audiosaver.settings.AdvancedSettings
+import io.github.rudolfhk.audiosaver.ui.FormatChoice
+import io.github.rudolfhk.audiosaver.ui.FormatPreferences
 import io.github.rudolfhk.audiosaver.update.UpdateManager
 import io.github.rudolfhk.audiosaver.download.MediaStoreAudioSink
 import io.github.rudolfhk.audiosaver.engine.newpipe.NewPipeExtractionEngine
@@ -53,6 +55,9 @@ class AudioSaverApp : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val settings: AdvancedSettings by lazy { AdvancedSettings(this) }
+
+    /** Audio, video or both: one remembered choice for the app and the share sheet. */
+    val formats: FormatChoice by lazy { FormatChoice(FormatPreferences(this)) }
 
     val updates: UpdateManager by lazy {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0"

@@ -18,9 +18,10 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * The open question behind "Save subtitles": does Android let an app without storage permission
- * put a .srt into Movies/MediaKeep, next to the video, where players look for it? Checked here on
- * a real system (API 29 and 35 in CI). The sink falls back to Download/MediaKeep if not.
+ * The question behind "Save subtitles": does Android let an app without storage permission put a
+ * .srt into Movies/MediaKeep, next to the video, where players look for it? Answered on real
+ * systems in CI (Dec 2026): Android 11+ yes (API 35), Android 10 no (API 29: "allowed directories
+ * are Download, Documents"), so there the sink uses Download/MediaKeep.
  */
 @RunWith(AndroidJUnit4::class)
 class SubtitleOnDeviceTest {
@@ -43,11 +44,12 @@ class SubtitleOnDeviceTest {
             srt, "Media Keep subtitle test.en.srt", AudioDownloadPipeline.SRT_MIME, metadata, null, MediaKind.SUBTITLE,
         )
         saved += Uri.parse(result.uri)
-        assertEquals(
-            "API ${Build.VERSION.SDK_INT}: where the .srt landed",
-            MediaStoreAudioSink.VIDEO_RELATIVE_PATH,
-            result.location,
-        )
+        val expected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            MediaStoreAudioSink.VIDEO_RELATIVE_PATH
+        } else {
+            MediaStoreAudioSink.SUBTITLE_FALLBACK_PATH
+        }
+        assertEquals("API ${Build.VERSION.SDK_INT}: where the .srt landed", expected, result.location)
         assertEquals("Media Keep subtitle test.en.srt", result.displayName)
         assertEquals(srt.length(), result.sizeBytes)
         val back = context.contentResolver.openInputStream(Uri.parse(result.uri))!!.use { it.readBytes() }

@@ -16,6 +16,8 @@ material3 = "1.4.0"
 # served by JitPack. If JitPack ever drops the artifact, see README "Building the extractor locally".
 newpipe-extractor = "65cabc2ba5216ee871ace4a9963c08bdbf5d5dc0"
 okhttp = "5.5.0"
+# Installs the baseline profile (app/src/main/baseline-prof.txt) on phones that don't get it from Play.
+profileinstaller = "1.4.0"
 runner = "1.7.0"
 serialization = "1.11.0"
 
@@ -29,6 +31,7 @@ androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling", versi
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "compose" }
 androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 junit = { module = "junit:junit", version.ref = "junit" }
 jump3r = { module = "de.sciss:jump3r", version.ref = "jump3r" }
 androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "junit-ext" }

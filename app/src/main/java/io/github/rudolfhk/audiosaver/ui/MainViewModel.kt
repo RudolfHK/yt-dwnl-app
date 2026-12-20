@@ -168,6 +168,9 @@ class MainViewModel(
         viewModelScope.launch { controller.history.remove(entry) }
     }
 
+    /** Waiting for Android's "allow deleting?" answer; kept here so a rotation doesn't lose it. */
+    var pendingDelete: HistoryEntry? = null
+
     // ---------------------------------------------------------------- tag review, duplicates
 
     val pendingReview: StateFlow<PendingReview?> = controller.reviews.pending

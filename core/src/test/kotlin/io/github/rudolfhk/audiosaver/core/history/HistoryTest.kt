@@ -236,6 +236,22 @@ class HistoryTest {
         assertEquals("WebM audio", SavedFile("a.webm", "Music", "u", "audio/webm", 1).typeLabel)
     }
 
+    @Test fun `search ignores case, accents and word order`() {
+        val file = SavedFile("Beyoncé - Halo.opus", "Music/MediaKeep", "content://x/1", "audio/ogg", 1)
+        val halo = HistoryEntry(3, "bnVUHWCynig", "Halo", "Beyoncé", audio = FileOutcome(saved = file))
+        val mix = HistoryEntry(2, "dQw4w9WgXcQ", "Never Gonna Give You Up", "Rick Astley", collection = "Mix - Rick Astley")
+        val failed = HistoryEntry(1, "aaaaaaaaaaa", "Video aaaaaaaaaaa", audio = FileOutcome.failed(FailureReason.UNAVAILABLE, "gone"))
+        val all = listOf(halo, mix, failed)
+        assertEquals(all, all.search(""))
+        assertEquals(all, all.search("   "))
+        assertEquals(listOf(halo), all.search("beyonce"))
+        assertEquals(listOf(halo), all.search("HALO  beyoncé"))
+        assertEquals(listOf(halo), all.search(".opus"), "file names count")
+        assertEquals(listOf(mix), all.search("mix astley"), "the list name counts")
+        assertEquals(listOf(failed), all.search("aaaaaaa"), "the video id counts")
+        assertEquals(emptyList(), all.search("halo astley"), "every word must match")
+    }
+
     @Test fun `unknown failure reasons from older versions read back as UNKNOWN`() {
         assertEquals(FailureReason.UNKNOWN, FileOutcome(failureReason = "REASON_FROM_THE_FUTURE").reason)
     }

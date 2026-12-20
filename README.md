@@ -5,9 +5,12 @@
 A small, single-purpose Android app: **paste or share a YouTube link → the song (and/or the video) appears on your phone.**
 Paste a **mix, album or playlist** link instead and it lists the songs so you can tick which ones to download.
 For a single video you choose what to save: **audio, video (MP4), or both**. A **history** lists every download — what was
-saved where, and what failed and why, in plain words. Optional **advanced settings** (side menu) add Opus or MP3 output, cutting
-intros and silence, loudness tags, cover art, smarter titles, editing tags before saving, "only new songs" for
-playlists, parallel downloads and an update check.
+saved where, and what failed and why, in plain words. It is searchable, plays a saved file on tap and can delete
+files from the phone. New links can be added while a download runs: they wait in a **queue**. Sharing a video from
+the YouTube app opens a **small sheet** over it: pick audio or video, tap Download, keep watching. Optional **advanced
+settings** (side menu) add Opus or MP3 output, cutting intros and silence, loudness tags, cover art, smarter titles,
+editing tags before saving, subtitles next to videos, "only new songs" for playlists, parallel downloads and an
+update check.
 No library, no accounts, no in-app playback, no browsing.
 
 > **Personal use only.** Use this app only for content you have the right to download: your own uploads, content under a
@@ -66,10 +69,12 @@ core/            Pure Kotlin/JVM, no Android. Unit-tested on the JVM.
   link/          YouTubeLinkParser: paste/share text -> VideoId, or a mix/album/playlist CollectionRef, or why not
   collection/    CollectionListing: the pick-your-songs list (selection, load more, de-dup, 200-song cap, only new songs)
   engine/        ExtractionEngine interface + models + FailureReason   <-- the seam
+                 BugReport: the "Copy for a bug report" text (versions, device, failure, IPs hidden)
   download/      HttpAudioDownloader: ranged, resumable, cancellable HTTP download with progress, optional
                  parallel chunks
   tag/           Mp4Tagger: iTunes-style tags, cover and ReplayGain into M4A/MP4 in one streaming pass (no FFmpeg);
-                 TitleParser: "Artist - Song (Official Video)" -> artist + title; CoverGeometry: square crop
+                 TitleParser: "Artist - Song (Official Video)" -> artist + title; CoverGeometry: square crop;
+                 TopicDescription: album, label and release date from YouTube's "Provided to YouTube by" text
   audio/         AudioAnalyzer: EBU R128 loudness (ReplayGain 2.0 / R128 gain) and silence detection on PCM;
                  TimeRange/TimeCodes: cuts; PcmDecoder: the interface Android implements with MediaCodec
   opus/          WebmOpusRemuxer: YouTube's WebM Opus -> standard Ogg Opus with tags and cover, no re-encoding
@@ -78,12 +83,16 @@ core/            Pure Kotlin/JVM, no Android. Unit-tested on the JVM.
                  frame boundaries (no FFmpeg); VideoQuality: picks the H.264 stream for the chosen quality
   pipeline/      AudioDownloadPipeline: resolve -> download -> (review tags) -> process -> tag -> save -> verify,
                  emits DownloadState; AudioFinisher: the format/cut/loudness step; Processing: the options
-                 BatchDownloader: runs the selected songs through that pipeline one by one
+                 BatchDownloader: runs the selected songs through that pipeline one by one;
+                 WorkQueue: what runs now and the single links waiting behind it
+  subtitle/      SubtitleChooser (which caption track) + SubtitleConverter (YouTube srv1 or WebVTT -> SRT)
   history/       HistoryLog (JSON lines) + HistoryRecorder
   update/        UpdateChecker: latest app / NewPipeExtractor release from api.github.com
 engine-newpipe/  The ONLY module that imports NewPipeExtractor (pure JVM)
-app/             Android: Compose UI, share target, foreground service, notifications, MediaStore sink,
-                 advanced settings, MediaCodec decoder, Bitmap cover cropper, tag-review dialog, update card
+app/             Android: Compose UI, quick share sheet (ShareActivity), foreground service with the queue,
+                 notifications, MediaStore sink, advanced settings, MediaCodec decoder, Bitmap cover cropper,
+                 tag-review dialog, update card, MediaFiles (delete with Android's consent),
+                 baseline-prof.txt (startup profile)
 ```
 
 **Swapping the extraction engine** (this *will* be needed one day — YouTube breaks extractors on purpose): write a new
@@ -272,6 +281,73 @@ download (≈ 2 × video + 2 × audio while working); not enough is reported up 
 no H.264 stream (*No downloadable MP4 video stream found*), audio only available as Opus/WebM (can't go in an MP4),
 HTTP errors, merge errors. Cancel stops everything and leaves no partial video.
 
+## Download queue
+
+A single link can be added while another download runs. The button then says **Add to queue**, a short note says
+"Added to the queue (number 2)", and the link field is cleared for the next one. The **Up next** card under the
+progress lists what waits (title if the history knows it, else the link, plus audio/video and quality), each with a
+remove button, and *Clear queue* when more than one waits. The queue starts the next download on its own.
+
+- *Cancel* stops only the download that runs. The queue goes on with the next one.
+- The same link twice is refused with "Already in the queue or downloading".
+- The notification shows "2 waiting" next to the progress. If Android stops the service at its background time limit,
+  one notification says how many queued downloads were not started.
+- **Lists stay one at a time:** a mix, album or playlist starts only when nothing runs (its progress replaces the song
+  list), and the link field is locked while it runs. Single links shared or retried meanwhile wait behind it.
+- `WorkQueue` (core) holds the order. It is tested with four threads adding while the service takes work, so no item is
+  lost or started twice. `DownloadService` stays in the foreground between items and stops when the queue is empty.
+
+## Quick save when sharing
+
+*Share → Media Keep* in the YouTube app (or a browser) opens a **bottom sheet over that app**, not the whole app
+(`ShareActivity`, a see-through window). It shows the remembered *Audio / Video* choice and quality (the same choice
+as in the app), "Saved before on …" when the history knows the video, and *Download* (*Add to queue* when something
+runs). After the tap the sheet closes and the progress is in the notification. A short note says
+"Downloading. The progress is in the notification." or the queue position.
+
+- Mix, album and playlist links, and anything that isn't a plain video link, open the full app with the link filled in.
+- *Open app* in the sheet does the same for a single video, e.g. to use *Cut start and end*.
+- The notification permission is asked once, on the first download, as in the app.
+- With *Edit tags before saving* on, the notification says "Tap to check the tags" and opens the app with the dialog.
+- *Quick save when sharing* (Advanced settings, on by default) turns the sheet off: sharing then opens the app as before.
+
+## Subtitles
+
+*Save subtitles* (Advanced settings, off by default) saves the captions of every downloaded video as a `.srt` file with
+the video's name, e.g. `Artist - Title.mp4` and `Artist - Title.de.srt`. Video players (VLC, MX Player, Kodi, most TVs)
+then show them by themselves.
+
+- **Which track:** captions written by people beat YouTube's speech recognition. Among those, the phone's languages
+  come first (in the order of the system settings, "de-AT" also takes "de"), then English, then the video's own
+  language. Speech recognition is used only when nothing else exists.
+- **Conversion** (core, no library): YouTube's `srv1` XML, or WebVTT, to SRT. HTML entities (YouTube escapes some
+  twice) are decoded, inline styling is dropped, the repeated lines of YouTube's "roll-up" captions are removed, and
+  overlapping cues are cut so players never show two at once. Written as UTF-8 with a byte order mark, which older
+  TVs need for accents and other scripts.
+- **Where:** next to the video in `Movies/MediaKeep` on **Android 11 and newer**. **Android 10** doesn't let an app
+  without storage permission put a non-media file there ("allowed directories are Download, Documents"), so there
+  the `.srt` goes to `Download/MediaKeep`. Both were checked on real Android systems in CI (`SubtitleOnDeviceTest`,
+  API 29 and 35, December 2026), and the result card says where the file went.
+- Best effort: a video without captions, or a caption download that fails, never costs the video. The result card
+  says why no `.srt` was saved.
+
+## Tags from "Topic" uploads
+
+Songs that labels deliver to YouTube ("Artist - Topic" channels) have an auto-generated description:
+"Provided to YouTube by …", "Title · Artist", the album, "℗ 2019 Label", "Released on: 2019-05-10". `TopicDescription`
+(core) reads it, and the song gets the **album**, the **release date** (instead of the upload year), the **label** and
+the **copyright** line as tags, in all three formats:
+
+| | M4A / MP4 | Opus (Vorbis comments) | MP3 (ID3v2.3) |
+|---|---|---|---|
+| Album | `©alb` | `ALBUM` | `TALB` |
+| Date | `©day` = 2019-05-10 | `DATE` = 2019-05-10 | `TYER` 2019 + `TDAT` 1005 |
+| Label | `----:com.apple.iTunes:LABEL` | `LABEL`, `ORGANIZATION` | `TPUB` |
+| Copyright | `cprt` | `COPYRIGHT` | `TCOP` ("2019 Label", as ID3 requires) |
+
+Only that exact auto-generated form is read; descriptions people wrote are left alone. An album download keeps the
+album name from the album itself.
+
 ## History
 
 *History* in the side menu (or the right half of the screen on tablets) opens the **history**: every finished download, newest first — single links and each song of a
@@ -281,6 +357,15 @@ do, the original error message one tap away (*Technical details*). Filters: *All
 missing). Saved entries have *Play* and *Open folder*; failed and partly saved ones have *Retry*, which puts the link
 back and asks again **only for what failed** (a partly saved entry retries just the video). Batch songs retry as
 single audio downloads. *Clear* (with confirmation) empties the list; files stay on the phone.
+
+- **Search** above the filters: every word must appear in the title, artist, list name, file name or video id. Case
+  and accents don't matter ("beyonce halo" finds "Beyoncé - Halo"). The filter counts follow the search.
+- **Tap a saved entry to play it** (*Play* and *Open folder* stay on the card).
+- **Remove** (bin icon) asks first. The entry goes from the list, and with *Also delete the files from the phone*
+  ticked, its saved files are deleted too (unticked by default). Files the app saved itself go without a question.
+  Files Android no longer counts as the app's (e.g. after a reinstall) need the user's OK: Android 11+ asks once for
+  all of them (`MediaStore.createDeleteRequest`), Android 10 asks per file (`RecoverableSecurityException`). A file
+  that is gone already counts as deleted. Declining deletes nothing and keeps the entry.
 
 - Not recorded: downloads you cancelled, and batch songs a cancelled batch never reached. Batch songs skipped
   because YouTube started rate-limiting *are* recorded as failed ("Not attempted: …") — those are the ones to retry.
@@ -300,7 +385,11 @@ Every failure is shown **in plain words** — what happened, and what to do — 
 YouTube for a fresh link." `FailureExplainer` (core) picks the story from the failure reason and makes it specific
 from well-known patterns in the original message (HTTP 403/404/5xx, no network, timeouts, secure-connection
 problems, full storage, an interrupted transfer, Android's background time limit). The original message stays
-available under *Technical details* (selectable, for bug reports). Used on the result card, for a failed video next
+available under *Technical details* (selectable). **Copy for a bug report** there puts everything a maintainer needs
+on the clipboard: app version and build date, NewPipeExtractor version, Android version and API level, device model,
+the failure reason, the original message and the video link. Addresses that YouTube writes into stream links (`ip=`)
+and other IPv4 addresses are replaced, because bug reports are usually public. Nothing is sent anywhere: the text
+only goes where you paste it. Used on the result card, for a failed video next
 to a saved song, for song-list errors, in batch rows ("Not attempted — the batch stopped: …"), in the notification
 and in the history.
 
@@ -316,7 +405,9 @@ and in the history.
 | **Loudness tags** | off | EBU R128 / ITU-R BS.1770 integrated loudness of the (cut) song → **ReplayGain 2.0** track gain/peak (reference −18 LUFS) in M4A (`----:com.apple.iTunes:REPLAYGAIN_*`) and MP3 (`TXXX`), **`R128_TRACK_GAIN`** in Opus (RFC 7845 forbids REPLAYGAIN_* there). The audio itself is unchanged; players with ReplayGain support play songs from different videos at a similar volume. Measured within 0.3 LU of ffmpeg's `ebur128`. |
 | **Cover art** | on | Largest thumbnail, letterbox bars of 4:3 thumbnails skipped. Songs get the centre square (JPEG ≤720 px) in M4A (`covr`), Opus (`METADATA_BLOCK_PICTURE`) and MP3 (`APIC`); the MP4 gets the whole 16:9 picture (≤1280 px wide). A failed thumbnail only costs the cover. |
 | **Smart titles** | on | "Artist - Song (Official Video) [HD]" → artist *Artist*, title *Song*; removes official video/audio/lyric video/visualizer/HD/4K/remastered noise, keeps meaningful brackets (*feat.*, *Remix*, *Live*, *Acoustic*); recognises –, —, ~ and quoted titles; leaves "- Topic" channels alone (their titles are already clean). |
-| **Edit tags before saving** | off | Single links: a dialog with title, artist and album appears as soon as the video is resolved, while the download continues. *Save* writes those tags (and file name); *Cancel download* cancels and leaves nothing behind. The notification says "Waiting for you to confirm the tags…". |
+| **Edit tags before saving** | off | Single links: a dialog with title, artist and album appears as soon as the video is resolved, while the download continues. *Save* writes those tags (and file name); *Cancel download* cancels and leaves nothing behind. The notification says "Tap to check the tags", which opens the dialog (also after a quick save from the share sheet). |
+| **Save subtitles** | off | Videos only: the best caption track as `<video name>.<language>.srt` next to the MP4 (Android 10: in `Download/MediaKeep`). See *Subtitles*. |
+| **Quick save when sharing** | on | Sharing a video link opens the small sheet over the other app. Off: sharing opens the whole app with the link filled in. |
 | **Only new songs** | on | Re-opening a mix/album/playlist ticks only songs the history hasn't saved as audio yet; the others are marked "saved before" and can still be ticked. |
 | **Parallel chunk downloads** | off | **Shows what it gains:** while the video downloads, "Parallel download: 3 connections · ≈2.4× as fast as one connection", afterwards a summary on the result card ("Downloaded over 3 connections at 6.1 MB/s · ≈2.7× …", or "no faster than one connection on this network", or why it wasn't used: file too small, server sends whole files only, YouTube allowed only one connection); the notification says "3 connections". The single-connection speed is *measured*: the first chunk is always fetched alone and timed from a quarter of the way in (so connection set-up doesn't make one connection look slow); the parallel phase's average is compared with it. Parallel chunks go over **HTTP/1.1 on purpose** — over HTTP/2, which YouTube's servers speak, OkHttp would multiplex the "parallel" requests onto *one* connection (it did until December 2026; a test against an HTTP/2 server now checks they're separate). Big video files are fetched over up to 3 connections (2 MB chunks into their place in the file). The first chunk always goes alone, to settle the request style; on HTTP 429 the download drops back to one connection instead of failing; a host that ignores Range falls back to the normal download. |
 | **Check for updates** | on | At most once a day, two anonymous requests to `api.github.com` (nothing else, nothing about you): this app's latest release and NewPipeExtractor's. A card says when a newer app build exists, or when NewPipeExtractor has a release newer than the built-in commit (2026-10-05) — that's usually the fix when YouTube breaks things. "YouTube changed something" errors then also say so. Dismissing hides the card until a different release appears; offline it retries an hour later. |
@@ -340,19 +431,44 @@ and in the history.
   generic motif. That was a plausibility check, not a formal trademark clearance. (Earlier: a waveform with a
   download arrow.)
 - **Main screen header:** just the logo, the name and a menu button (☰). It opens a **side menu** sliding in from
-  that side (from the left in right-to-left languages) with *History* (number of entries), *Advanced settings*
-  ("2 changed" when not on defaults), *Help* and *About*; back or a tap outside closes it. On tablets the history is
-  already on screen, so the menu leaves it out.
+  that side (from the left in right-to-left languages) with *Download* (the main screen, marked while it shows),
+  *History* (number of entries), *Advanced settings* ("2 changed" when not on defaults), *Help* and *About*. The ✕
+  next to the app name, back, a swipe or a tap outside closes it and leaves the screen behind as it was. *Download*
+  leads back to the main screen from History or Settings. On tablets the history is already on screen, so the menu
+  leaves it out.
 - **Screens:** History and Advanced settings share one header — back arrow, centred title, and the screen's action
   (*Clear*, *Reset*) as a visible tonal button. Both actions ask for confirmation first. *Help*: how a download
   works, why some fail. *About*: version and build date, extraction engine and every library with version and
   licence, © year, licence, link to this repository, the full personal-use notice. The "Personal use only" notice
   on the main screen is a compact warning strip.
-- **Advanced settings** are grouped into cards (Audio format · Cut and loudness · Tags and cover art · Mixes, albums
-  and playlists · Downloads and updates), each with an icon and a one-line description. The format is a segmented
+- **Advanced settings** are grouped into cards (Audio format · Cut and loudness · Tags and cover art · Videos ·
+  Mixes, albums and playlists · Downloads and updates), each with an icon and a one-line description. The format is a segmented
   choice with an explanation of the selected format right below it; every setting that differs from the
   defaults is tinted and marked *Changed*, and *Reset* only appears when something was changed.
 - **Tablets / unfolded phones** (≥ 840 dp): downloader and history side by side; content is capped at 720 dp wide.
+
+## Faster start
+
+`app/src/main/baseline-prof.txt` is a **baseline profile** for the app's own code: two wildcard rules that mark every
+class and method under `io/github/rudolfhk/audiosaver/` as used at startup. At build time it is merged with the
+profiles Compose and the other libraries ship and packaged as `assets/dexopt/baseline.prof`. Play installs compile
+those methods ahead of time; for APKs from GitHub, `androidx.profileinstaller` (now a direct dependency) hands the
+profile to Android, which compiles it in the background soon after the first start. Without it, the first starts,
+the share sheet and the first download run partly in the interpreter.
+
+Check what lands in the release APK (R8 renames classes, so the mapping is needed; profgen wants absolute paths):
+
+```
+./gradlew :app:assembleRelease
+unzip -o app/build/outputs/apk/release/app-release.apk assets/dexopt/baseline.prof -d /tmp/prof
+$ANDROID_HOME/cmdline-tools/latest/bin/profgen dumpProfile --profile /tmp/prof/assets/dexopt/baseline.prof \
+  --apk $PWD/app/build/outputs/apk/release/app-release.apk \
+  --map $PWD/app/build/outputs/mapping/release/mapping.txt --output /tmp/prof/dump.txt
+grep -cE '^[HSP]*Lio/github/rudolfhk' /tmp/prof/dump.txt
+```
+
+December 2026: **1,648 rules for the app's own code** (373 classes, 1,275 methods), up from 37 that only came in
+through Compose's profile. The whole profile grew from 10,030 to 11,832 rules.
 
 ## Test plan
 
@@ -361,30 +477,36 @@ and in the history.
 | Suite | Covers |
 |---|---|
 | `YouTubeLinkParserTest` (13) | watch / youtu.be share links (`?si=`) / m. / music. / shorts / live / embed / nocookie / bare IDs / links inside shared text; mix (incl. seed derivation, genre mixes), music mix, album and playlist links; private (`LL`/`WL`) and malformed lists; empty, garbage, other hosts, look-alike hosts, wrong-length IDs, channel links, with reasons |
-| `Mp4TaggerTest` (10, needs ffmpeg on PATH) | cover (`covr`) and ReplayGain freeform atoms; YouTube-style DASH fMP4, fragmented+`mfra`, faststart (`stco`), moov-at-end; album / album-artist / track `3/10` tags; no album fields for mixes; re-tagging replaces tags; junk and truncated input rejected. Verified with ffprobe + bit-identical decoded-audio MD5 |
+| `Mp4TaggerTest` (11, needs ffmpeg on PATH) | release date, label and copyright from a Topic description; cover (`covr`) and ReplayGain freeform atoms; YouTube-style DASH fMP4, fragmented+`mfra`, faststart (`stco`), moov-at-end; album / album-artist / track `3/10` tags; no album fields for mixes; re-tagging replaces tags; junk and truncated input rejected. Verified with ffprobe + bit-identical decoded-audio MD5 |
 | `CollectionListingTest` (8) | only new songs (saved ones unticked, also after *Load more*, still tickable), default selection, unavailable rows, toggle / all / none, load-more de-dup keeping the user's choices, looping mix ends, 200-song cap, album vs mix batch contexts |
 | `DashMp4MuxerTest` (10, needs ffmpeg) | audio cut at frame boundaries (decoded duration, clean decode); YouTube-style DASH (relative offsets, `dash` brand, sidx) and absolute-offset fragments with other fps/timescales/sample rates; audio longer than video; DASH zero-length edit lists; verified with ffprobe/ffmpeg: h264+aac, duration, no decode errors, **decoded video and audio bit-identical to the inputs** (B-frame order included); structural checks: regular `ftyp/moov/mdat` layout, keyframe table for video, chunks interleaved, durations in `mvhd`/`tkhd` (ffmpeg would hide these); merged file taggable; swapped, non-fragmented, junk and truncated inputs rejected. Every check was confirmed to fail when the code it guards is broken. |
 | `VideoOnDeviceTest` (5, **Android emulator, API 29 + 35, in CI**) | merges YouTube-style fixtures *on the device* and reads the result like a phone: `MediaMetadataRetriever` (duration, video + audio, 320×240, title/artist), `MediaExtractor` (both tracks demux to the end, seeking lands near the target), `MediaPlayer.prepare`; saves through the real MediaStore sink into `Movies/MediaKeep` and reads it back from there; checks Android reads the audio file's title/artist/album/track tags |
 | `VideoQualityTest` (5) | tallest H.264 within the ceiling (never VP9/AV1), 60 fps preferred, smallest if all are taller, no H.264 → none |
-| `VideoPipelineTest` (9, needs ffmpeg) | audio + merged, tagged, playable MP4; one progress bar over both, phase order; video HTTP failure keeps the audio; video only saves just the MP4; a failing video-only download is a real failure; no H.264 / not enough space / Opus-only audio reported without downloading the video; cancel mid-video leaves no temp or partial files |
-| `HistoryTest` (17) | what was saved before (newest first, failures left out, "MP3 + Video 720p") for the duplicate question and list labels; batch songs with video record both files (retry asks only for what failed); saved-audio lookup for "only new songs"; one entry per finished download however many progress updates; title/artist kept; partial (audio ✓ video ✗), video-only, failures before a title was known; cancelled not recorded; batch songs recorded once each, cancelled ones skipped, retry runs recorded again; survives restart (newest first); corrupt/half-written lines skipped; 1000-entry cap with compaction; clear; "already saved" ignores failures; unknown future reasons read back; retry asks only for what failed |
+| `VideoPipelineTest` (12, needs ffmpeg) | subtitles saved next to the video with its name (people's captions in the phone language picked, SRT content, no temp files), no captions or a failing caption server never cost the video, captions only fetched when asked for; audio + merged, tagged, playable MP4; one progress bar over both, phase order; video HTTP failure keeps the audio; video only saves just the MP4; a failing video-only download is a real failure; no H.264 / not enough space / Opus-only audio reported without downloading the video; cancel mid-video leaves no temp or partial files |
+| `HistoryTest` (19) | search (case, accents, word order, file names, list names, video ids); one entry removed, on disk too;  what was saved before (newest first, failures left out, "MP3 + Video 720p") for the duplicate question and list labels; batch songs with video record both files (retry asks only for what failed); saved-audio lookup for "only new songs"; one entry per finished download however many progress updates; title/artist kept; partial (audio ✓ video ✗), video-only, failures before a title was known; cancelled not recorded; batch songs recorded once each, cancelled ones skipped, retry runs recorded again; survives restart (newest first); corrupt/half-written lines skipped; 1000-entry cap with compaction; clear; "already saved" ignores failures; unknown future reasons read back; retry asks only for what failed |
 | `BatchDownloaderTest` (7) | audio + video per song (a failed video keeps the song, video-only fails like any download); settings reach every song but manual cut and tag dialog don't; order, carries on after a failure, stops on rate-limiting without further requests, cancel keeps finished songs and cancels the rest, album track numbers/folder/tags, retry-failed keeps album context |
 | `TitleParserTest` (8) | "Artist - Song (Official Video) [HD]", multi-word artists ("Media Keep - Device Test"), meaningful brackets kept, quoted titles, "- Topic" channels, no separator → channel is the artist, never strips everything, noise words inside names left alone |
 | `AudioAnalyzerTest` (6, needs ffmpeg) | integrated loudness within 0.3 LU of ffmpeg `ebur128` (quiet tone, loud noise, mono, 44.1 kHz); ReplayGain relative to −18 LUFS and R128 to −23 in Q7.8; peak; leading/trailing silence found with a margin; nothing to trim and silent files; time ranges |
-| `WebmOpusRemuxerTest` (6, needs ffmpeg) | WebM → Ogg Opus decodes to exactly the same samples (so Ogg CRC, pre-skip and end padding are right — breaking any of them fails it), tags/R128 gain/cover readable, a cover spanning several Ogg pages, cuts at packet boundaries, packet durations from the TOC byte, non-WebM rejected |
-| `Mp3ExporterTest` (3, needs ffmpeg) | 192 kbps with the same loudness and duration as the source, ID3 tags/ReplayGain/cover readable, mono and exact cuts |
+| `WebmOpusRemuxerTest` (7, needs ffmpeg) | release date, label (`LABEL`, `ORGANIZATION`) and copyright; WebM → Ogg Opus decodes to exactly the same samples (so Ogg CRC, pre-skip and end padding are right — breaking any of them fails it), tags/R128 gain/cover readable, a cover spanning several Ogg pages, cuts at packet boundaries, packet durations from the TOC byte, non-WebM rejected |
+| `Mp3ExporterTest` (4, needs ffmpeg) | release date as `TYER` + `TDAT`, label as `TPUB`, copyright as `TCOP`; 192 kbps with the same loudness and duration as the source, ID3 tags/ReplayGain/cover readable, mono and exact cuts |
 | `CoverGeometryTest` (5) | 16:9 picture area for videos (bars dropped), 16:9 → centre square, letterboxed 4:3 skips the black bars, a dark picture isn't mistaken for bars, largest thumbnail wins |
 | `ProcessingPipelineTest` (15, needs ffmpeg) | parallel-chunk reports reach the progress and the saved video (and none without the option); end to end over HTTP: **M4A saved as a regular MP4** (no fragments, moov first, 7 s, audio sample-identical to YouTube's, tags + cover), an already-regular M4A kept (and a cut on it reported); speed and time left reported after a second of a throttled download; a mix with audio + video saves both for every song; a missing largest thumbnail falls back to the next (an invalid thumbnail URL no longer fails the download); cancelling the tag dialog stops a running download at once (not after it finished); Opus with smart title + cover + R128; MP3 with ReplayGain matching ffmpeg; silence trimming without re-encoding; Opus cut; edited tags written; cancelling the tag dialog saves nothing and leaves no temp files; fallbacks (no Opus stream, no decoder, thumbnail 404) never cost the song; smart titles/cover off; Opus audio + video downloads AAC for the MP4, one progress bar over three downloads, the MP4's cover 1280×720 while the song's is 720×720 |
+| `WorkQueueTest` (6) | order and queue positions, the same link refused while queued or running, remove/clear, lists start only when idle, Android's time limit drops what waits, 50 rounds of four threads adding while a runner takes work (nothing lost, nothing twice) |
+| `TopicDescriptionTest` (8) | "Provided to YouTube by" descriptions: title, several artists, album, label from the ℗ line (else the distributor), release date over ℗ year, impossible dates, credit lines never taken for the album, descriptions people wrote ignored, HTML descriptions; HTML to text (entities, `<br>`, links) |
+| `SubtitlesTest` (8) | track choice (people over speech recognition, phone language exact then base, English, then the first), srv1 with double escaping, overlaps and empty or self-closing cues, WebVTT with header, notes, cue settings, inline tags and hours, YouTube roll-up repeats removed, SRT output, cues without a duration |
+| `BugReportTest` (4) | the report's lines in order, no video line without a video, `ip=` and IPv4 addresses hidden, very long messages cut |
 | `TimeCodesTest` (3) | `m:ss` / `h:mm:ss` / seconds / fractions, invalid input, ranges |
 | `UpdateCheckerTest` (8) | nothing newer, newer extractor than the pinned commit date, release on the pinned day isn't newer, newer app wins the hint, prereleases ignored, HTTP errors/garbage throw, version comparison, once a day |
 | `AudioProcessingOnDeviceTest` (7, **Android emulator, API 29 + 35, in CI**) | MediaCodec decodes AAC and Opus (rate, channels, length); loudness and silence through MediaCodec match ffmpeg; Bitmap cover crop skips letterbox bars (square for songs, 16:9 for videos); Android reads covers from M4A and MP3 (`getEmbeddedPicture`), Opus tags, MediaExtractor/MediaPlayer accept the Opus/MP3/cut M4A; MediaStore keeps `.opus` / `.mp3` names |
 | `TransferRateTest` (6) | nothing before a second of data, follows speed changes within the window, smooths bursts, no estimate when stalled or the size is unknown, absurd estimates hidden, restart resets; "1.8 MB/s" / "3 min 05 s" formatting |
+| `SubtitleOnDeviceTest` (1, **Android emulator, API 29 + 35, in CI**) | where Android lets the app put a `.srt`: `Movies/MediaKeep` next to the videos on API 35, `Download/MediaKeep` on API 29 (Android 10 refuses non-media files in Movies/); the bytes read back unchanged |
+| `DeleteOnDeviceTest` (2, **Android emulator, API 29 + 35, in CI**) | "delete the files too": the app's own audio and video files are deleted without a question and are gone from MediaStore; a file deleted earlier counts as deleted |
 | `PipelineOnDeviceTest` (4, **Android emulator, API 29 + 35, in CI**) | the whole pipeline on Android (MediaCodec, Bitmap cropper, MediaStore; YouTube replaced by an interceptor serving fixtures with Range support), each saved file read back through its `content://` URI with `MediaMetadataRetriever` and `MediaPlayer`: MP3 (default) with tags and cover; **M4A as a regular file** (no `moof`, `moov` first, right duration, cover); Opus; audio + video |
 | `FailureExplainerTest` (6) | every reason has a title/explanation/action and agrees on retrying; real messages (NewPipe, OkHttp, Android, own) map to the specific story: no internet vs timeout vs secure connection vs interrupted, HTTP 403/404/5xx, merge failure, early end, background time limit, full storage, permission |
 | `ConnectionReportTest` (3) | gain = parallel speed / measured single-connection speed; live and result texts, "no faster" below 1.15× |
 | `ParallelOverHttp2Test` (2, TLS + HTTP/2 MockWebServer) | parallel chunks open ≥ 3 separate connections over HTTP/1.1 even though the server offers HTTP/2 (without the fix all ten requests shared connection 0); a normal download keeps HTTP/2 |
 | `HttpAudioDownloaderTest` (24) | parallel: separate connections and a measured gain of 2–3.6× with three per-connection-limited responses (baseline within 300–700 kB/s of the real 500 kB/s), "too small" and "server sends whole files" reported, rate-limit fallback reported, nothing reported with one connection; chunked Range download, determinate vs indeterminate progress, server ignoring Range, resume after mid-chunk disconnect, 403 / 429, persistent network failure, empty responses, prompt cancel of a stalled read; request styles: NewPipe player style (POST, `range`/`rn` parameters, headers), fallback after a refusal that sticks for later chunks, a server ignoring the range parameter detected, refusal by every style names them, fallback for unknown sizes; parallel: same bytes over ≤3 connections, first chunk alone, progress monotonic, one connection by default, 429 drops back to one and finishes, 429 with one connection is a real rate-limit failure, Range-ignoring host falls back, player style with unique `rn` across connections, a refusal moves every connection to the next style once |
-| `AudioDownloadPipelineTest` (10) | phase order, tagged output, temp-file cleanup, extractor error pass-through (no download attempted), untaggable → saved with warning, WebM path, lying/failing storage → STORAGE error, cancel → Cancelled, file-name sanitising |
+| `AudioDownloadPipelineTest` (11) | a Topic description adds album, release year/date and label to the tags; phase order, tagged output, temp-file cleanup, extractor error pass-through (no download attempted), untaggable → saved with warning, WebM path, lying/failing storage → STORAGE error, cancel → Cancelled, file-name sanitising |
 | `NewPipeExtractionEngineTest` (12) | Opus stream choice (original track, highest bitrate, progressive only); NewPipe exception → `FailureReason` mapping keeps the original message; stream choice (original track, M4A over Opus, bitrate, progressive only); "- Topic" cleanup; playlist entries → items (incl. `&list=` URLs), non-downloadable entries, album title prefix; only progressive MP4 video-only streams offered, size from itag data or the "1080p60" label |
 | `LiveYouTubeTest` (6) + `LiveStreamRequestDiagnostic` (1), opt-in: `LIVE_YOUTUBE=1 ./gradlew :engine-newpipe:test --tests '*Live*'` | Real YouTube: resolves a Creative-Commons video, full pipeline to a tagged file, unavailable ID → `UNAVAILABLE`, lists that video's mix and loads a second page, saves a merged ≤480p MP4 (audio + video, and video only) and checks it with ffprobe/ffmpeg; the diagnostic prints which request styles YouTube's stream servers accept. Needs a network YouTube doesn't bot-check (not GitHub's runners). **Run this first when "downloads stopped working"** — it tells you whether YouTube/the extractor broke. |
 
@@ -401,7 +523,8 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
 2. **Invalid / garbage input.** Try `hello`, `https://vimeo.com/123`, `https://youtu.be/abc`,
    `https://www.youtube.com/playlist?list=PL…`, a channel URL. Each shows a specific inline reason, the field is marked
    as an error and the button stays disabled. Works identically in airplane mode (no network involved).
-3. **Share intent.** In the YouTube app: *Share → Media Keep*. The app opens with the link pre-filled and validated
+3. **Share intent.** With *Quick save when sharing* off (for the sheet see step 26), in the YouTube app:
+   *Share → Media Keep*. The app opens with the link pre-filled and validated
    (also try sharing from a browser, where the text may include the page title). Repeat with the app already open in
    the background — the new link must replace the old one.
 4. **Cancelled download.** Start a long video, tap *Cancel* at ~30 %: the card shows "Download cancelled." with *Retry*,
@@ -480,6 +603,29 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     launcher icon follows the wallpaper colours.
 24. **Robustness extras.** Lock the screen / switch apps mid-download (it continues); rotate during a download (progress
    survives); deny the notification permission (download still works, just without a notification).
+25. **Queue.** Start a long video, paste a second link: the button says *Add to queue*, a note says "Added to the
+    queue (number 1)", the field clears and *Up next* lists it. Add a third, remove it with ✕, add it again. *Cancel*
+    the running one: the next starts by itself. The notification shows "1 waiting". Paste a playlist while something
+    runs: *Download N selected* is disabled with "Lists can start when the current downloads are done."
+26. **Share sheet.** In the YouTube app, *Share → Media Keep* on a video: a sheet slides up over YouTube with the
+    audio/video choice. *Download*: the sheet closes, YouTube keeps playing, the notification shows the progress.
+    Share the same video again: "Saved before on …". Share while a download runs: *Add to queue*. Share a mix
+    (*Share* while a mix plays, or a playlist): the full app opens with the list. Turn off *Quick save when sharing*:
+    sharing opens the app. With *Edit tags before saving* on, the notification says "Tap to check the tags"; tapping
+    it opens the dialog.
+27. **Subtitles.** Turn on *Save subtitles*, download the video of a song with captions: `Artist - Title.<lang>.srt`
+    appears next to the MP4 (Android 10: in `Download/MediaKeep`), VLC shows the captions. A video without captions
+    says "This video has no subtitles." and still saves the MP4.
+28. **Topic tags.** Download a song from an "Artist - Topic" channel (YouTube Music): the music app shows the album and
+    the release year; a tag editor shows the label and the copyright line.
+29. **History search and delete.** Type part of a title or artist (without accents): only matching entries stay, the
+    counts follow. Tap an entry: it plays. Bin icon → *Remove*: the entry goes, the file stays. Again with *Also delete
+    the file from the phone*: the file is gone from the music app. After reinstalling the app, deleting an old file
+    shows Android's own "Allow Media Keep to delete?" question.
+30. **Bug report.** Make a download fail (airplane mode), open *Technical details* → *Copy for a bug report*, paste it
+    in a note: versions, Android, device, reason, message and the video link, no IP address.
+31. **Side menu.** ☰ → ✕ closes the menu. From History or Settings, ☰ → *Download* goes back to the main screen;
+    *Download* is marked while the main screen shows.
 
 ## Known limitations
 
@@ -495,8 +641,10 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
 - Video: H.264 only, so at most 1080p (YouTube serves higher resolutions only as VP9/AV1).
 - Not yet verified against real YouTube: the request style YouTube's stream servers accept (see above; the app
   falls back automatically) and very long videos. Run the live tests from a home network to confirm.
-- One download (or one batch) at a time, by design. A batch doesn't survive the app process being killed; downloaded
-  songs stay, the rest can be picked again.
+- One download at a time, by design: further single links wait in the queue, and a list starts only when nothing
+  runs. A batch or the queue doesn't survive the app process being killed; saved songs stay, the rest can be added
+  again.
+- Subtitles: one track per video, as SRT (no styling). Deleting a video from the history doesn't delete its `.srt`.
 - Mixes are generated by YouTube per request, so the song list can differ between two loads of the same link, and
   they're endless: the app stops at 200 songs. Personalised "My Mix" contents need sign-in; without it YouTube returns
   a generic mix for the seed song.

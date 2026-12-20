@@ -1,0 +1,56 @@
+package io.github.rudolfhk.audiosaver
+
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.rudolfhk.audiosaver.core.pipeline.MediaKind
+import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
+import io.github.rudolfhk.audiosaver.download.MediaStoreAudioSink
+import io.github.rudolfhk.audiosaver.media.DeleteResult
+import io.github.rudolfhk.audiosaver.media.MediaFiles
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** "Delete the files too" in the history, on a real system: files the app saved go without a question. */
+@RunWith(AndroidJUnit4::class)
+class DeleteOnDeviceTest {
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val resolver = context.contentResolver
+    private val work = File(context.cacheDir, "delete-test").apply { deleteRecursively(); mkdirs() }
+    private val left = mutableListOf<Uri>()
+
+    @After fun cleanUp() {
+        left.forEach { runCatching { resolver.delete(it, null, null) } }
+        work.deleteRecursively()
+    }
+
+    private fun save(name: String, mime: String, kind: MediaKind): Uri = runBlocking {
+        val file = File(work, name).apply { writeBytes(ByteArray(4096) { it.toByte() }) }
+        Uri.parse(MediaStoreAudioSink(context).save(file, name, mime, TrackMetadata("Delete test", null, null, null), null, kind).uri)
+            .also { left += it }
+    }
+
+    private fun exists(uri: Uri): Boolean = resolver.query(uri, null, null, null, null)?.use { it.count > 0 } ?: false
+
+    @Test fun ownFilesAreDeletedWithoutAQuestion() {
+        val audio = save("Media Keep delete test.m4a", "audio/mp4", MediaKind.AUDIO)
+        val video = save("Media Keep delete test.mp4", "video/mp4", MediaKind.VIDEO)
+        val result = MediaFiles.delete(resolver, listOf(audio, video))
+        assertEquals(DeleteResult.Done, result)
+        assertEquals(false, exists(audio))
+        assertEquals(false, exists(video))
+        assertNull(runCatching { resolver.openFileDescriptor(audio, "r") }.getOrNull())
+    }
+
+    @Test fun aFileThatIsGoneAlreadyCountsAsDeleted() {
+        val audio = save("Media Keep gone test.m4a", "audio/mp4", MediaKind.AUDIO)
+        resolver.delete(audio, null, null)
+        assertEquals(DeleteResult.Done, MediaFiles.delete(resolver, listOf(audio)))
+    }
+}

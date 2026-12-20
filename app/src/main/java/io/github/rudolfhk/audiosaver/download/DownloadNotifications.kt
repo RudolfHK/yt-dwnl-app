@@ -18,6 +18,7 @@ import io.github.rudolfhk.audiosaver.core.engine.explain
 import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.ItemStatus
+import io.github.rudolfhk.audiosaver.core.pipeline.ProcessingStep
 import io.github.rudolfhk.audiosaver.core.pipeline.VideoResult
 import io.github.rudolfhk.audiosaver.ui.formatBytes
 import io.github.rudolfhk.audiosaver.ui.label
@@ -80,8 +81,10 @@ internal class DownloadNotifications(private val context: Context) {
                 .setProgress(0, 0, true)
             is DownloadState.Processing -> {
                 val fraction = state.fraction
+                // From the share sheet the app isn't open: the notification is the way to the tag dialog.
+                val step = if (state.step == ProcessingStep.WAITING_FOR_TAGS) R.string.notification_confirm_tags else state.step.label
                 builder.setContentTitle(state.title)
-                    .setContentText(listOfNotNull(context.getString(state.step.label), stepProgressText(context, fraction, state.secondsLeft)).joinToString(" "))
+                    .setContentText(listOfNotNull(context.getString(step), stepProgressText(context, fraction, state.secondsLeft)).joinToString(" "))
                 if (fraction != null) builder.setProgress(1000, (fraction * 1000).toInt(), false) else builder.setProgress(0, 0, true)
             }
             else -> builder.setContentTitle(context.getString(R.string.phase_resolving)).setProgress(0, 0, true)

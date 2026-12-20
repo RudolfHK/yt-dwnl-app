@@ -4,4 +4,13 @@
     <style name="Theme.AudioSaver" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
+
+    <!-- The quick share sheet: a see-through window, so the app the link came from stays visible
+         behind the sheet. The sheet draws its own dim. -->
+    <style name="Theme.AudioSaver.Sheet">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

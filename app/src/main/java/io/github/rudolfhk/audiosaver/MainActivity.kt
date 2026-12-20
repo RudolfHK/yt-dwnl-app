@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -31,21 +32,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
+import io.github.rudolfhk.audiosaver.core.history.savedFiles
 import io.github.rudolfhk.audiosaver.core.link.VideoId
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
 import io.github.rudolfhk.audiosaver.core.pipeline.WorkQueue
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
+import io.github.rudolfhk.audiosaver.media.DeleteResult
+import io.github.rudolfhk.audiosaver.media.MediaFiles
 import io.github.rudolfhk.audiosaver.ui.AboutDialog
 import io.github.rudolfhk.audiosaver.ui.AppDrawer
 import io.github.rudolfhk.audiosaver.ui.AudioSaverTheme
 import io.github.rudolfhk.audiosaver.ui.DuplicateDialog
 import io.github.rudolfhk.audiosaver.ui.FileActions
-import io.github.rudolfhk.audiosaver.ui.FormatChoice
-import io.github.rudolfhk.audiosaver.ui.FormatPreferences
 import io.github.rudolfhk.audiosaver.ui.GITHUB_URL
 import io.github.rudolfhk.audiosaver.ui.HelpDialog
 import io.github.rudolfhk.audiosaver.ui.HistoryActions
@@ -57,7 +60,9 @@ import io.github.rudolfhk.audiosaver.ui.MenuEntry
 import io.github.rudolfhk.audiosaver.ui.SettingsScreen
 import io.github.rudolfhk.audiosaver.ui.TWO_PANE_MIN_WIDTH
 import io.github.rudolfhk.audiosaver.ui.TagReviewDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -65,7 +70,7 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 val app = audioSaverApp
-                MainViewModel(app.controller, FormatChoice(FormatPreferences(this@MainActivity)), app.settings, app.updates)
+                MainViewModel(app.controller, app.formats, app.settings, app.updates)
             }
         }
     }
@@ -124,6 +129,39 @@ class MainActivity : ComponentActivity() {
         override fun onOpenFolder(saved: SavedAudio) = FileActions.openFolder(this@MainActivity, saved)
         override fun onRetry(entry: HistoryEntry) = announce(viewModel.retryFromHistory(this@MainActivity, entry))
         override fun onClear() = viewModel.clearHistory()
+        override fun onDelete(entry: HistoryEntry, withFiles: Boolean) {
+            if (withFiles) deleteWithFiles(entry) else viewModel.removeFromHistory(entry)
+        }
+    }
+
+    /** Android's own "Allow Media Keep to delete?" for files it no longer counts as the app's. */
+    private val deleteConsent = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val entry = viewModel.pendingDelete ?: return@registerForActivityResult
+        viewModel.pendingDelete = null
+        if (result.resultCode == RESULT_OK) {
+            // Android 11+ has deleted them now; Android 10 allowed one file, so try again.
+            deleteWithFiles(entry)
+        } else {
+            Toast.makeText(this, R.string.history_delete_declined, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun deleteWithFiles(entry: HistoryEntry) {
+        lifecycleScope.launch {
+            val uris = entry.savedFiles.map { it.uri.toUri() }
+            when (val result = withContext(Dispatchers.IO) { MediaFiles.delete(contentResolver, uris) }) {
+                DeleteResult.Done -> {
+                    viewModel.removeFromHistory(entry)
+                    Toast.makeText(this@MainActivity, R.string.history_deleted, Toast.LENGTH_SHORT).show()
+                }
+                is DeleteResult.NeedsConsent -> {
+                    viewModel.pendingDelete = entry
+                    deleteConsent.launch(IntentSenderRequest.Builder(result.request).build())
+                }
+                is DeleteResult.Failed ->
+                    Toast.makeText(this@MainActivity, getString(R.string.history_delete_failed, result.message), Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     /** Asked once, on the first download. Declining only hides the notification. */
@@ -256,10 +294,9 @@ class MainActivity : ComponentActivity() {
         handleShare(intent)
     }
 
+    /** A link the share sheet passed on (a list, or quick save is off) goes into the field. */
     private fun handleShare(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND || intent.type?.startsWith("text/") != true) return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: return
-        viewModel.onInputChanged(text)
+        ShareActivity.sharedText(intent)?.let(viewModel::onInputChanged)
     }
 
     /** Download button / keyboard "Go": first the "already downloaded?" check, then the download. */

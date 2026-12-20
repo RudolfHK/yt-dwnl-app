@@ -165,7 +165,7 @@ internal fun StatusCard(state: DownloadState, actions: MainActions, updateHint: 
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
-                            FailureBody(video.reason, video.detail, color = MaterialTheme.colorScheme.onSurface)
+                            FailureBody(video.reason, video.detail, color = MaterialTheme.colorScheme.onSurface, videoId = state.videoId.value)
                             OutlinedButton(onClick = { actions.onRetryVideo(state.videoId) }) { Text(stringResource(R.string.retry_video)) }
                         }
                         null -> Unit
@@ -179,6 +179,7 @@ internal fun StatusCard(state: DownloadState, actions: MainActions, updateHint: 
                         state.detail,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         extraHint = updateHint?.takeIf { state.reason == FailureReason.EXTRACTOR_BROKEN },
+                        videoId = state.videoId.value,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { onRetry(state.videoId) }) { Text(stringResource(R.string.retry)) }

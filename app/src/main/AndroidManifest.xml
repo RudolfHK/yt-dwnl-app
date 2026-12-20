@@ -30,7 +30,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- "Share" from the YouTube app or a browser sends the link as plain text. -->
+        </activity>
+
+        <!-- "Share" from the YouTube app or a browser sends the link as plain text. A small sheet
+             opens over that app; lists and other links go on to MainActivity. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.AudioSaver.Sheet">
             <intent-filter android:label="@string/share_target_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

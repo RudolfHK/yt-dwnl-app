@@ -55,6 +55,21 @@
         <item quantity="other">This removes all %1$d entries from the list. It can\'t be undone. Your saved music and videos stay on the phone.</item>
     </plurals>
     <string name="history_clear_confirm">Clear history</string>
+    <string name="history_search">Search titles, artists, files</string>
+    <string name="history_search_none">Nothing matches \"%1$s\".</string>
+    <string name="history_remove">Remove from the history</string>
+    <string name="history_remove_title">Remove from the history?</string>
+    <string name="history_remove_no_files">Nothing of it was saved, so only the entry goes.</string>
+    <plurals name="history_remove_files">
+        <item quantity="one">Also delete the file from the phone</item>
+        <item quantity="other">Also delete the %1$d files from the phone</item>
+    </plurals>
+    <string name="history_remove_keeps_files">The saved files stay on the phone.</string>
+    <string name="history_remove_confirm">Remove</string>
+    <string name="history_delete_confirm">Delete</string>
+    <string name="history_deleted">Deleted from the phone and the history.</string>
+    <string name="history_delete_declined">Nothing was deleted.</string>
+    <string name="history_delete_failed">Couldn\'t delete: %1$s</string>
     <string name="history_privacy">The history is stored only on this phone (newest 1000 downloads) and never leaves it.</string>
     <string name="download_with_video">Download audio + video</string>
     <string name="phase_downloading_video">Downloading audio and video</string>
@@ -211,7 +226,7 @@
     <string name="settings_section_video">Videos</string>
     <string name="settings_section_video_sub">Extras for saved MP4 files</string>
     <string name="settings_subtitles">Save subtitles</string>
-    <string name="settings_subtitles_hint">Saves the captions as a .srt file next to the video, so players show them. Prefers captions written by people, in your phone\'s language, then English.</string>
+    <string name="settings_subtitles_hint">Saves the captions as a .srt file next to the video, so players show them. Prefers captions written by people, in your phone\'s language, then English. Android 10 keeps them in Download/MediaKeep.</string>
     <string name="settings_parallel">Parallel chunk downloads</string>
     <string name="settings_parallel_hint">Downloads big video files over up to 3 connections at once. The progress shows how many are in use and how much faster it is. Falls back to one connection if YouTube limits it.</string>
     <string name="settings_updates">Check for updates</string>
@@ -238,6 +253,9 @@
     <string name="failure_what_to_do">What to do:</string>
     <string name="technical_details_show">Technical details</string>
     <string name="technical_details_hide">Hide technical details</string>
+    <string name="technical_details_copy">Copy for a bug report</string>
+    <string name="technical_details_copied">Copied. Paste it into a bug report.</string>
+    <string name="technical_details_clip_label">Media Keep bug report</string>
     <string name="video_failed_header">The audio was saved, but the video failed</string>
     <string name="not_attempted">Not attempted, the batch stopped: %1$s</string>
 
@@ -250,6 +268,7 @@
         <item quantity="one">1 queued download was not started</item>
         <item quantity="other">%1$d queued downloads were not started</item>
     </plurals>
+    <string name="notification_confirm_tags">Tap to check the tags. The file is saved after that.</string>
     <string name="notification_queue_dropped_text">Android stopped the downloads after its time limit. Open the app to add them again.</string>
     <string name="queue_title" tools:ignore="PluralsCandidate">Up next (%1$d)</string>
     <string name="queue_hint">Starts on its own when the current download is done.</string>
@@ -262,5 +281,15 @@
     <string name="queue_added">Added to the queue (number %1$d)</string>
     <string name="queue_duplicate">Already in the queue or downloading</string>
     <string name="queue_busy_lists">Lists can start when the current downloads are done.</string>
+    <string name="share_sheet_title">Save with Media Keep</string>
+    <string name="share_download">Download</string>
+    <string name="share_open_app">Open app</string>
+    <string name="share_busy">Another download is running. This one starts after it.</string>
+    <string name="share_started">Downloading. The progress is in the notification.</string>
+    <string name="share_started_review">Downloading. Tap the notification to check the tags.</string>
+    <plurals name="share_saved_before">
+        <item quantity="one">Saved before on %1$s. Downloading again keeps both files.</item>
+        <item quantity="other">Saved %2$d times before, last on %1$s. Downloading again keeps all files.</item>
+    </plurals>
     <string name="queue_batch_running">A list is downloading. New links can be added when it is done.</string>
 </resources>

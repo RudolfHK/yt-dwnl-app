@@ -116,3 +116,25 @@ fun HistoryEntry.retryOptions(): DownloadOptions {
         DownloadOptions(saveAudio = audio != null || video == null, video = quality.takeIf { video != null })
     }
 }
+
+/**
+ * Entries whose title, artist, list, file name or video id contain every word of [query], in any
+ * order. Case and accents don't matter: "beyonce halo" finds "Beyoncé - Halo". Blank: all of them.
+ */
+fun List<HistoryEntry>.search(query: String): List<HistoryEntry> {
+    val words = searchable(query).split(' ').filter { it.isNotEmpty() }
+    if (words.isEmpty()) return this
+    return filter { entry ->
+        val haystack = searchable(listOfNotNull(entry.title, entry.artist, entry.collection, entry.videoId).plus(entry.savedFiles.map { it.name }).joinToString(" "))
+        words.all { it in haystack }
+    }
+}
+
+private val COMBINING_MARKS = Regex("""\p{M}+""")
+
+private fun searchable(text: String): String =
+    java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        .replace(COMBINING_MARKS, "")
+        .lowercase(java.util.Locale.ROOT)
+        .replace(Regex("""\s+"""), " ")
+        .trim()
