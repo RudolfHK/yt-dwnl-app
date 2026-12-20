@@ -191,17 +191,22 @@ object ApkCheck {
 
     /** Every signer of the APK is one of the installed app's. */
     internal fun signedLikeInstalled(context: Context, archive: PackageInfo): Boolean {
-        val signers = archive.signingInfo?.apkContentsSigners.orEmpty()
+        // Before Android 13, an APK file read from disk often has no signingInfo, only the older field.
+        @Suppress("DEPRECATION")
+        val signers = archive.signingInfo?.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: archive.signatures.orEmpty()
         return signers.isNotEmpty() &&
             signers.all { context.packageManager.hasSigningCertificate(context.packageName, it.toByteArray(), PackageManager.CERT_INPUT_RAW_X509) }
     }
 
+    @Suppress("DEPRECATION")
+    private const val SIGNER_FLAGS = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+
     internal fun archiveInfo(pm: PackageManager, apk: File): PackageInfo? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getPackageArchiveInfo(apk.path, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
+            pm.getPackageArchiveInfo(apk.path, PackageManager.PackageInfoFlags.of(SIGNER_FLAGS.toLong()))
         } else {
             @Suppress("DEPRECATION")
-            pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+            pm.getPackageArchiveInfo(apk.path, SIGNER_FLAGS)
         }
 
     private fun installedInfo(pm: PackageManager, name: String): PackageInfo =

@@ -61,7 +61,9 @@ class UpdateOnDeviceTest {
         val self = copyOf(context.applicationInfo.sourceDir, "self.apk")
         val archive = ApkCheck.archiveInfo(context.packageManager, self)
         assertNotNull("Android reads the copy", archive)
-        assertTrue(ApkCheck.signedLikeInstalled(context, archive!!))
+        @Suppress("DEPRECATION")
+        val found = "signingInfo=${archive!!.signingInfo?.apkContentsSigners?.size}, signatures=${archive.signatures?.size}"
+        assertTrue(found, ApkCheck.signedLikeInstalled(context, archive))
     }
 
     @Test fun androidsAnswersBecomeCardStates() {
