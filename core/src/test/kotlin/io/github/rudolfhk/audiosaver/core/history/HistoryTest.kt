@@ -271,6 +271,17 @@ class HistoryTest {
         assertEquals(emptyList(), all.search("halo astley"), "every word must match")
     }
 
+    @Test fun `one prepared search answers every keystroke the same as a fresh one`() {
+        val entries = (0 until 50).map { i ->
+            HistoryEntry(i.toLong(), "id%09d".format(java.util.Locale.ROOT, i), if (i % 2 == 0) "Beyoncé live $i" else "Song $i", "Artist ${i % 5}")
+        }
+        val prepared = HistorySearch(entries)
+        for (query in listOf("", "b", "be", "beyonce", "beyonce live 4", "artist 3", "song", "SONG 1", "nothing")) {
+            assertEquals(entries.search(query), prepared.find(query), query)
+        }
+        assertEquals(25, prepared.find("beyonce").size)
+    }
+
     @Test fun `unknown failure reasons from older versions read back as UNKNOWN`() {
         assertEquals(FailureReason.UNKNOWN, FileOutcome(failureReason = "REASON_FROM_THE_FUTURE").reason)
     }

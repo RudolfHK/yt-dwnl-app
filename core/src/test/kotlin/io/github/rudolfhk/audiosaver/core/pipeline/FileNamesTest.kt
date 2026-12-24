@@ -1,0 +1,47 @@
+package io.github.rudolfhk.audiosaver.core.pipeline
+
+import java.util.Locale
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class FileNamesTest {
+
+    /** Runs [block] as if the phone were set to [tag], e.g. Arabic with its own digits. */
+    private fun <T> inLocale(tag: String, block: () -> T): T {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag(tag))
+        return try {
+            block()
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    @Test fun `track numbers use plain digits whatever the phone's language`() {
+        for (tag in listOf("ar-EG", "fa-IR", "bn-BD", "mr-IN", "de-DE")) {
+            assertEquals("03 - Back In Black.m4a", inLocale(tag) { FileNames.forTrack("AC/DC", "Back In Black", "m4a", trackNumber = 3) }, tag)
+        }
+    }
+
+    @Test fun `a long name is never cut through the middle of an emoji`() {
+        // 119 letters, then an emoji (two UTF-16 chars): the cut at 120 falls between its halves.
+        val title = "a".repeat(119) + "\uD83C\uDFB5 more"
+        val name = FileNames.forTrack(null, title, "m4a")
+        val base = name.removeSuffix(".m4a")
+        assertTrue(base.length <= 120, "${base.length} chars")
+        assertTrue(base.none { it.isSurrogate() } || base.windowed(2).any { Character.isSurrogatePair(it[0], it[1]) }, "half an emoji in \"$base\"")
+        assertTrue(!base.last().isHighSurrogate(), "ends with half an emoji")
+        assertEquals("a".repeat(119), base)
+    }
+
+    @Test fun `an emoji that fits is kept`() {
+        val title = "a".repeat(118) + "\uD83C\uDFB5"
+        assertEquals(title + ".m4a", FileNames.forTrack(null, title, "m4a"))
+    }
+
+    @Test fun `folder names are cut the same way`() {
+        val album = "b".repeat(119) + "\uD83D\uDE00"
+        assertEquals("b".repeat(119), FileNames.forFolder(album))
+    }
+}

@@ -28,6 +28,7 @@ import io.github.rudolfhk.audiosaver.core.video.MuxException
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -644,12 +645,14 @@ class AudioDownloadPipeline(
 
 object FileNames {
     private val ILLEGAL = Regex("""[\\/:*?"<>|\u0000-\u001F\u007F]""")
+    private val WHITESPACE = Regex("""\s+""")
     private const val MAX_BASE_LENGTH = 120
 
     /** "Artist - Title.m4a", or "03 - Title.m4a" inside an album folder. */
     fun forTrack(artist: String?, title: String, extension: String, trackNumber: Int? = null): String {
         val base = if (trackNumber != null) {
-            "%02d - %s".format(trackNumber, title)
+            // Plain digits: with the phone's locale, Arabic or Persian phones would get "٠٣".
+            "%02d - %s".format(Locale.ROOT, trackNumber, title)
         } else {
             listOfNotNull(artist?.takeIf { it.isNotBlank() && !title.contains(it, ignoreCase = true) }, title)
                 .joinToString(" - ")
@@ -660,6 +663,12 @@ object FileNames {
     fun forFolder(name: String): String = clean(name, "Untitled")
 
     private fun clean(base: String, fallback: String): String =
-        ILLEGAL.replace(base, "_").replace(Regex("\\s+"), " ").trim().trim('.').ifEmpty { fallback }
-            .take(MAX_BASE_LENGTH).trimEnd()
+        ILLEGAL.replace(base, "_").replace(WHITESPACE, " ").trim().trim('.').ifEmpty { fallback }
+            .cutAt(MAX_BASE_LENGTH).trimEnd()
+
+    /** At most [max] chars, but never half an emoji: a lone surrogate isn't valid text and ends up as "?" in the name. */
+    private fun String.cutAt(max: Int): String {
+        if (length <= max) return this
+        return substring(0, if (this[max - 1].isHighSurrogate()) max - 1 else max)
+    }
 }

@@ -185,8 +185,10 @@ class HttpAudioDownloader(
                 if (!variants.next(variant)) throw refusedByAll(e.failure, variants)
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
-                // Bytes already written stay written; the next attempt resumes from `done`.
-                if (++failuresInARow >= maxAttemptsPerChunk) throw networkFailure(e)
+                // Bytes already written stay written; the next attempt resumes from `done`. A drop
+                // after new bytes is a slow line, not a dead one: only attempts that got nothing count.
+                failuresInARow = if (done > from) 1 else failuresInARow + 1
+                if (failuresInARow >= maxAttemptsPerChunk) throw networkFailure(e)
                 delay(RETRY_DELAY_MS * failuresInARow)
             }
         }
@@ -353,7 +355,9 @@ class HttpAudioDownloader(
                     if (!variants.next(variant)) throw refusedByAll(e.failure, variants)
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive()
-                    if (++failuresInARow >= maxAttemptsPerChunk) throw networkFailure(e)
+                    // As in downloadRanged: a drop after new bytes doesn't use up the attempts.
+                    failuresInARow = if (pos > from) 1 else failuresInARow + 1
+                    if (failuresInARow >= maxAttemptsPerChunk) throw networkFailure(e)
                     if (firstChunk) baselineFromBytes = -1 // the retry pause mustn't count as slow speed
                     delay(RETRY_DELAY_MS * failuresInARow)
                 }

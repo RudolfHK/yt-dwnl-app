@@ -211,13 +211,25 @@ class MainViewModel(
         val alreadySaved: HistoryEntry?,
         val savedByVideo: Map<String, HistoryEntry>,
     )
-    private data class WorkPart(val download: DownloadState, val collection: CollectionUi, val batch: BatchState?, val waiting: List<Work>)
+    private data class WorkPart(val download: DownloadState, val collection: CollectionUi, val batch: BatchState?, val waiting: List<QueuedItem>)
+
+    /**
+     * Single videos waiting behind the current download. Built only when the queue or the history
+     * changes: rebuilt in [build], every progress tick would hand the queue rows a new list.
+     */
+    private val queued: StateFlow<List<QueuedItem>> =
+        combine(controller.waiting, history) { waiting, _ -> queuedItems(waiting) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, queuedItems(controller.waiting.value))
+
+    private fun queuedItems(waiting: List<Work>): List<QueuedItem> = waiting.filterIsInstance<Work.Single>().map { w ->
+        QueuedItem(w.videoId, w.title ?: controller.history.lastTitle(w.videoId.value), w.options.saveAudio, w.options.video)
+    }
 
     private val linkPart = combine(_input, parsed, target, _justThisSong, ::LinkPart)
     private val choicePart = combine(formats.audio, formats.video, formats.quality, advanced.settings, ::ChoicePart)
     private val extrasPart = combine(_trimStart, _trimEnd, alreadySaved, savedByVideo, ::ExtrasPart)
     private val updatePart = combine(update, updateHint) { u, h -> u to h }
-    private val workPart = combine(controller.state, list.state, controller.batch, controller.waiting, ::WorkPart)
+    private val workPart = combine(controller.state, list.state, controller.batch, queued, ::WorkPart)
 
     /** Everything the main screen shows, in one value. */
     val uiState: StateFlow<MainUiState> = combine(linkPart, choicePart, extrasPart, updatePart, workPart) { link, choice, extras, upd, work ->
@@ -231,7 +243,7 @@ class MainViewModel(
             ExtrasPart(_trimStart.value, _trimEnd.value, null, emptyMap()),
             null,
             null,
-            WorkPart(controller.state.value, list.state.value, controller.batch.value, controller.waiting.value),
+            WorkPart(controller.state.value, list.state.value, controller.batch.value, queued.value),
         ),
     )
 
@@ -256,9 +268,7 @@ class MainViewModel(
         updateHint = hint,
         appVersion = updates.build.appVersion,
         savedByVideo = extras.savedByVideo,
-        waiting = work.waiting.filterIsInstance<Work.Single>().map { w ->
-            QueuedItem(w.videoId, w.title ?: controller.history.lastTitle(w.videoId.value), w.options.saveAudio, w.options.video)
-        },
+        waiting = work.waiting,
     )
 
     // ---------------------------------------------------------------- downloads

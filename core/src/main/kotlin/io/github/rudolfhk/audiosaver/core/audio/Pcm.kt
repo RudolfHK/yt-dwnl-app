@@ -68,3 +68,24 @@ class TrimmingSink(private val range: TimeRange, private val delegate: PcmSink) 
         }
     }
 }
+
+/**
+ * Passes [start] on only when the format really changes. Android decoders may report the same
+ * output format again in the middle of a track, and a second start resets the sink there: the MP3
+ * encoder would drop the frames it holds and begin a new stream, an audible gap.
+ */
+class DistinctFormatSink(private val delegate: PcmSink) : PcmSink {
+    private var started = false
+    private var sampleRate = 0
+    private var channels = 0
+
+    override fun start(sampleRate: Int, channels: Int) {
+        if (started && sampleRate == this.sampleRate && channels == this.channels) return
+        started = true
+        this.sampleRate = sampleRate
+        this.channels = channels
+        delegate.start(sampleRate, channels)
+    }
+
+    override fun write(samples: ShortArray, count: Int) = delegate.write(samples, count)
+}
