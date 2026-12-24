@@ -26,6 +26,17 @@ class TimeCodesTest {
         listOf("0:00", "1:23.25", "59:59", "2:00:00").forEach { assertEquals(it, TimeCodes.format(TimeCodes.parse(it)!!)) }
     }
 
+    @Test fun `formatting uses plain digits whatever the phone's language`() {
+        val before = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+        try {
+            assertEquals("1:02:03.5", TimeCodes.format(3_723_500))
+            assertEquals(3_723_500, TimeCodes.parse(TimeCodes.format(3_723_500)))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
     @Test fun ranges() {
         assertEquals(TimeRange.ALL, TimeCodes.range("", ""))
         assertEquals(TimeRange(5_000, null), TimeCodes.range("0:05", ""))

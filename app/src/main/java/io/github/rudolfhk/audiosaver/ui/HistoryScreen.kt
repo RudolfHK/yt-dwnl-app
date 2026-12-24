@@ -53,10 +53,10 @@ import io.github.rudolfhk.audiosaver.R
 import io.github.rudolfhk.audiosaver.core.engine.FailureReason
 import io.github.rudolfhk.audiosaver.core.history.FileOutcome
 import io.github.rudolfhk.audiosaver.core.history.HistoryEntry
+import io.github.rudolfhk.audiosaver.core.history.HistorySearch
 import io.github.rudolfhk.audiosaver.core.history.HistoryStatus
 import io.github.rudolfhk.audiosaver.core.history.allFiles
 import io.github.rudolfhk.audiosaver.core.history.savedFiles
-import io.github.rudolfhk.audiosaver.core.history.search
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
 
 interface HistoryActions {
@@ -86,7 +86,9 @@ fun HistoryScreen(
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var deleting by remember { mutableStateOf<HistoryEntry?>(null) }
-    val found = remember(entries, query) { entries.search(query) }
+    // The texts to search are prepared once per history, so a keystroke only compares strings.
+    val search = remember(entries) { HistorySearch(entries) }
+    val found = remember(search, query) { search.find(query) }
     val failedCount = found.count { it.status != HistoryStatus.SAVED }
     val shown = when (filter) {
         HistoryFilter.ALL -> found

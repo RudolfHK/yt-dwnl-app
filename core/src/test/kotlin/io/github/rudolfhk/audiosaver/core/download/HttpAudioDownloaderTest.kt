@@ -133,6 +133,35 @@ class HttpAudioDownloaderTest {
         assertTrue(ranges.any { it != null && it.removePrefix("bytes=").substringBefore('-').toLong() % chunk != 0L }, "$ranges")
     }
 
+    /** A response for [range] that sends half of the asked bytes and then drops the connection. */
+    private fun halfThenDrop(range: String): MockResponse {
+        val (from, to) = range.removePrefix("bytes=").split('-').map { it.toInt() }
+        val end = minOf(to, payload.size - 1)
+        return MockResponse.Builder().code(206)
+            .addHeader("Content-Range", "bytes $from-$end/${payload.size}")
+            .body(Buffer().write(payload, from, end - from + 1))
+            .onResponseBody(SocketEffect.ShutdownConnection)
+            .build()
+    }
+
+    @Test fun `a line that keeps dropping but brings new bytes each time still finishes`() {
+        // Three requests in a row break, each after new bytes arrived: a slow mobile line, not a
+        // dead one. Only failures without progress may use up the attempts.
+        serve { n, range -> if (n in 1..3) halfThenDrop(range!!) else null }
+        assertContentEquals(payload, download(payload.size.toLong()))
+        assertEquals<List<String?>>(listOf("bytes=300000-599999", "bytes=450000-749999", "bytes=600000-899999"), ranges.subList(1, 4))
+    }
+
+    @Test fun `a parallel lane that keeps dropping but brings new bytes each time still finishes`() {
+        val drops = java.util.concurrent.atomic.AtomicInteger()
+        serveSlowly { _, range ->
+            val from = range?.removePrefix("bytes=")?.substringBefore('-')?.toLong()
+            if (from != null && from >= 300_000 && from < 400_000 && drops.getAndIncrement() < 3) halfThenDrop(range) else null
+        }
+        assertContentEquals(payload, downloadParallel(connections = 3))
+        assertTrue(drops.get() > 3, "three drops, then the rest of the chunk")
+    }
+
     @Test fun `http 403 surfaces as a specific failure`() {
         serve { _, _ -> MockResponse.Builder().code(403).body("nope").build() }
         val e = assertFailsWith<AudioSaveException> { download(payload.size.toLong()) }

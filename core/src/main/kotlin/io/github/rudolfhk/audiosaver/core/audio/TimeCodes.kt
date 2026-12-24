@@ -1,5 +1,7 @@
 package io.github.rudolfhk.audiosaver.core.audio
 
+import java.util.Locale
+
 /** "1:23", "1:02:03", "83", "1:23.5" <-> milliseconds, for the trim fields. */
 object TimeCodes {
     private val pattern = Regex("""^(?:(\d+):)?(?:(\d+):)?(\d+)(?:[.,](\d{1,3}))?$""")
@@ -24,9 +26,10 @@ object TimeCodes {
         val h = totalSeconds / 3600
         val m = totalSeconds % 3600 / 60
         val s = totalSeconds % 60
-        val base = if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+        // Plain digits, so parse() reads it back on any phone (an Arabic locale would format "١:٢٣").
+        val base = if (h > 0) "%d:%02d:%02d".format(Locale.ROOT, h, m, s) else "%d:%02d".format(Locale.ROOT, m, s)
         val rest = ms % 1000
-        return if (rest == 0L) base else base + "." + "%03d".format(rest).trimEnd('0')
+        return if (rest == 0L) base else base + "." + "%03d".format(Locale.ROOT, rest).trimEnd('0')
     }
 
     /** The trim range for two fields; null start = 0, null end = to the end. */

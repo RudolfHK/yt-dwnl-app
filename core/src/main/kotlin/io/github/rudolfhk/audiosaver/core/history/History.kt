@@ -125,21 +125,37 @@ fun HistoryEntry.retryOptions(): DownloadOptions {
 /**
  * Entries whose title, artist, list, file name or video id contain every word of [query], in any
  * order. Case and accents don't matter: "beyonce halo" finds "Beyoncé - Halo". Blank: all of them.
+ * For a search box, keep one [HistorySearch] per history instead: it prepares the texts only once.
  */
-fun List<HistoryEntry>.search(query: String): List<HistoryEntry> {
-    val words = searchable(query).split(' ').filter { it.isNotEmpty() }
-    if (words.isEmpty()) return this
-    return filter { entry ->
-        val haystack = searchable(listOfNotNull(entry.title, entry.artist, entry.collection, entry.videoId).plus(entry.savedFiles.map { it.name }).joinToString(" "))
-        words.all { it in haystack }
+fun List<HistoryEntry>.search(query: String): List<HistoryEntry> = HistorySearch(this).find(query)
+
+/**
+ * Searches one version of the history. The searchable text of every entry is prepared on the first
+ * search and reused, so a keystroke only compares strings (it runs on the main thread).
+ */
+class HistorySearch(private val entries: List<HistoryEntry>) {
+    private val haystacks: List<String> by lazy(LazyThreadSafetyMode.NONE) {
+        entries.map { entry ->
+            searchable(listOfNotNull(entry.title, entry.artist, entry.collection, entry.videoId).plus(entry.savedFiles.map { it.name }).joinToString(" "))
+        }
+    }
+
+    fun find(query: String): List<HistoryEntry> {
+        val words = searchable(query).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return entries
+        return entries.filterIndexed { index, _ -> words.all { it in haystacks[index] } }
     }
 }
 
 private val COMBINING_MARKS = Regex("""\p{M}+""")
+private val WHITESPACE = Regex("""\s+""")
 
-private fun searchable(text: String): String =
-    java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
-        .replace(COMBINING_MARKS, "")
-        .lowercase(java.util.Locale.ROOT)
-        .replace(Regex("""\s+"""), " ")
-        .trim()
+private fun searchable(text: String): String {
+    // Plain ASCII has no accents to remove: skip the (slow) Unicode decomposition.
+    val folded = if (text.all { it < '\u0080' }) {
+        text
+    } else {
+        COMBINING_MARKS.replace(java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD), "")
+    }
+    return WHITESPACE.replace(folded.lowercase(java.util.Locale.ROOT), " ").trim()
+}

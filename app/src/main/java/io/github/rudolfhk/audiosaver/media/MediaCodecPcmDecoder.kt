@@ -4,6 +4,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import io.github.rudolfhk.audiosaver.core.audio.DistinctFormatSink
 import io.github.rudolfhk.audiosaver.core.audio.PcmDecoder
 import io.github.rudolfhk.audiosaver.core.audio.PcmSink
 import java.io.File
@@ -37,7 +38,8 @@ class MediaCodecPcmDecoder : PcmDecoder {
             }
             codec.configure(format, null, null, 0)
             codec.start()
-            pump(extractor, codec, sink)
+            // The codec may report its format more than once: only a real change restarts the sink.
+            pump(extractor, codec, DistinctFormatSink(sink))
         } catch (e: IOException) {
             throw e
         } catch (e: RuntimeException) {
