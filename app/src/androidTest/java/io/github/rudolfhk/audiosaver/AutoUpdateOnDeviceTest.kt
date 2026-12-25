@@ -45,11 +45,12 @@ class AutoUpdateOnDeviceTest {
     }
 
     @Test fun theJobFollowsTheSetting() {
-        UpdateJob.sync(context, true, testJob)
+        // Android 14 and newer refuse a job with a network condition without ACCESS_NETWORK_STATE.
+        assertTrue("Android accepts the job", UpdateJob.sync(context, true, testJob))
         assertNotNull("scheduled when on", scheduler.getPendingJob(testJob))
-        UpdateJob.sync(context, true, testJob)
+        assertTrue(UpdateJob.sync(context, true, testJob))
         assertNotNull("a second start of the app keeps it", scheduler.getPendingJob(testJob))
-        UpdateJob.sync(context, false, testJob)
+        assertTrue(UpdateJob.sync(context, false, testJob))
         assertNull("gone when off", scheduler.getPendingJob(testJob))
     }
 

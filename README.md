@@ -308,7 +308,9 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
   WorkManager was not needed for a single, user-started, non-deferrable job.)
 - **Scoped storage:** `MediaStore.Audio.Media` insert with `RELATIVE_PATH = Music/MediaKeep` and `IS_PENDING`, so no
   `READ/WRITE_EXTERNAL_STORAGE` permission at all (minSdk 29 is what makes this true on every supported device).
-  Permissions requested: `INTERNET`, `FOREGROUND_SERVICE(_DATA_SYNC)`, and optional `POST_NOTIFICATIONS`.
+  Permissions requested: `INTERNET`, `FOREGROUND_SERVICE(_DATA_SYNC)`, optional `POST_NOTIFICATIONS`, and for
+  updates `REQUEST_INSTALL_PACKAGES`. *Install updates automatically* adds `UPDATE_PACKAGES_WITHOUT_USER_ACTION`,
+  `RECEIVE_BOOT_COMPLETED` (the job survives reboots) and `ACCESS_NETWORK_STATE` (it waits for Wi-Fi).
 
 ### Design decisions carried over from the server-side (yt-dlp/FastAPI) implementation
 

@@ -21,15 +21,26 @@ object UpdateJob {
     /** While the user is busy: again after 15 minutes, then 30, 45 and so on. */
     private const val RETRY_MS = 15L * 60 * 1000
 
-    /** On: the job exists (an existing one is kept, so its timing doesn't start over). Off: it's gone. */
-    fun sync(context: Context, on: Boolean, id: Int = ID) {
-        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
-        if (!on) {
-            scheduler.cancel(id)
-            return
+    /**
+     * On: the job exists (an existing one is kept, so its timing doesn't start over). Off: it's gone.
+     * Returns whether that worked. Android refusing the job must never end the app.
+     */
+    fun sync(context: Context, on: Boolean, id: Int = ID): Boolean {
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return false
+        return try {
+            if (!on) {
+                scheduler.cancel(id)
+                true
+            } else {
+                val pending = scheduler.getPendingJob(id)
+                (pending != null && pending.intervalMillis == PERIOD_MS) ||
+                    scheduler.schedule(info(context, id)) == JobScheduler.RESULT_SUCCESS
+            }
+        } catch (e: RuntimeException) {
+            // A missing permission (Android 14 wants ACCESS_NETWORK_STATE for the Wi-Fi condition)
+            // or a broken manifest. The device tests catch that. Users mustn't get a crash for it.
+            false
         }
-        val pending = scheduler.getPendingJob(id)
-        if (pending == null || pending.intervalMillis != PERIOD_MS) scheduler.schedule(info(context, id))
     }
 
     internal fun info(context: Context, id: Int = ID): JobInfo =

@@ -10,9 +10,11 @@
     <!-- "Download and install" in the update card. Android still asks the user every time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- "Install updates automatically" (off by default): from Android 12 on, the app may install
-         its own update without Android's dialog. The job that does it survives reboots. -->
+         its own update without Android's dialog. The job that does it survives reboots and waits
+         for Wi-Fi, which Android 14 and newer allow only with ACCESS_NETWORK_STATE. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Deliberately NO storage permission: since API 29 an app may add files to the public
          Music collection through MediaStore without READ/WRITE_EXTERNAL_STORAGE. -->
 
