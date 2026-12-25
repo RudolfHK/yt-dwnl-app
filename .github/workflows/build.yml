@@ -94,7 +94,11 @@ jobs:
           api-level: ${{ matrix.api-level }}
           target: default
           arch: x86_64
-          script: ./gradlew :app:connectedDebugAndroidTest --stacktrace
+          # On a failure, Android's error log follows (crashes, and every failed test with its stack trace).
+          script: ./gradlew :app:connectedDebugAndroidTest --stacktrace || { adb logcat -d '*:E' | tail -n 400; exit 1; }
+      - name: Failed device tests
+        if: failure()
+        run: python3 scripts/device_failures.py
       - name: Upload device test report
         if: always()
         uses: actions/upload-artifact@v7
