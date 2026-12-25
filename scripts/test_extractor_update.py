@@ -5,6 +5,7 @@
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,12 +19,12 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 class Checkout:
-    """A temporary copy of the four files the script changes."""
+    """A temporary copy of the two files the script changes."""
 
     def __init__(self):
         self.root = Path(tempfile.mkdtemp())
         real, copy = eu.Files(REPO), eu.Files(self.root)
-        for name in ("toml", "engine", "readme", "previews"):
+        for name in ("toml", "engine"):
             target = getattr(copy, name)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(getattr(real, name), target)
@@ -37,7 +38,7 @@ class Checkout:
 
 
 class Short(unittest.TestCase):
-    """assertIn and assertNotIn print the whole README on failure. These print the part they look for."""
+    """assertIn and assertNotIn print the whole file on failure. These print the part they look for."""
 
     def assertIn(self, needle, text, msg=None):
         self.assertTrue(needle in text, msg or f"{needle!r} not found")
@@ -55,44 +56,33 @@ class ApplyTest(Short):
     def tearDown(self):
         self.checkout.remove()
 
-    def apply(self, new, new_date="2027-01-05", today="2027-01-06", old=None, old_date=None):
-        eu.apply(self.files, old or self.old, old_date or self.old_date, new, new_date, today)
-
-    def test_a_commit_is_named_everywhere(self):
-        self.apply(COMMIT)
+    def test_a_commit_is_named_in_both_files(self):
+        eu.apply(self.files, COMMIT, "2027-01-05")
         self.assertEqual(self.files.ours(), (COMMIT, "2027-01-05"))
         self.assertIn('const val EXTRACTOR_VERSION = "0123456 (2027-01-05)"', self.checkout.text("engine"))
         self.assertIn("builds against (2027-01-05)", self.checkout.text("toml"))
-        readme = self.checkout.text("readme")
-        self.assertIn("commit `0123456`, the exact extractor", readme)
-        self.assertIn("(checked 2027-01-06)", readme)
-        self.assertNotIn(self.old_date, readme, "the update card's test step names the new date")
-        self.assertNotIn(eu.short(self.old), readme)
-        self.assertIn("NewPipeExtractor 0123456", self.checkout.text("previews"))
+        for name in ("toml", "engine"):
+            self.assertNotIn(eu.short(self.old), self.checkout.text(name))
 
     def test_a_release_reads_as_a_release(self):
-        self.apply("v0.28.0")
+        eu.apply(self.files, "v0.28.0", "2027-01-05")
         self.assertIn('const val EXTRACTOR_VERSION = "v0.28.0 (2027-01-05)"', self.checkout.text("engine"))
-        self.assertIn("release `v0.28.0`, the exact extractor", self.checkout.text("readme"))
-
-    def test_from_a_release_back_to_a_commit(self):
-        self.apply("v0.28.0")
-        self.apply(COMMIT, new_date="2027-02-01", old="v0.28.0", old_date="2027-01-05")
-        readme = self.checkout.text("readme")
-        self.assertIn("commit `0123456`, the exact extractor", readme)
-        self.assertNotIn("release `", readme)
-
-    def test_the_old_wording_on_dev_is_replaced(self):
-        readme = self.files.readme
-        readme.write_text(readme.read_text().replace(f"commit `{eu.short(self.old)}`", f"commit `{eu.short(self.old)}` on `dev`"))
-        self.apply(COMMIT)
-        self.assertIn("commit `0123456`, the exact extractor", self.checkout.text("readme"))
-        self.assertNotIn("on `dev`,", self.checkout.text("readme"))
+        eu.apply(self.files, COMMIT, "2027-02-01")
+        self.assertEqual(self.files.ours(), (COMMIT, "2027-02-01"))
 
     def test_a_missing_entry_stops_the_script(self):
         self.files.engine.write_text("no version here")
         with self.assertRaises(SystemExit):
-            self.apply(COMMIT)
+            eu.apply(self.files, COMMIT, "2027-01-05")
+
+    def test_no_other_file_names_the_version(self):
+        """Anywhere else it would be out of date after the next update."""
+        listed = subprocess.run(["git", "ls-files", "*.kt", "*.kts", "*.md", "*.yml", "*.xml", "*.toml", "*.py"],
+                                cwd=REPO, check=True, capture_output=True, text=True).stdout.splitlines()
+        ours = {str(path.relative_to(REPO)) for path in (eu.Files(REPO).toml, eu.Files(REPO).engine)}
+        naming = [name for name in listed if name not in ours and (REPO / name).exists()
+                  and eu.short(self.old) in (REPO / name).read_text(encoding="utf-8")]
+        self.assertEqual(naming, [])
 
 
 class NewPipeVersionTest(unittest.TestCase):

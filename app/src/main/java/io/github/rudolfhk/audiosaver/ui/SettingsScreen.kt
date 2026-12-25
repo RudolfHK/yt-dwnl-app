@@ -48,6 +48,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.rudolfhk.audiosaver.R
 import io.github.rudolfhk.audiosaver.core.pipeline.AudioFormat
+import io.github.rudolfhk.audiosaver.engine.newpipe.NewPipeExtractionEngine
 import io.github.rudolfhk.audiosaver.settings.Settings
 
 /**
@@ -317,12 +318,12 @@ private fun ChangedBadge() {
 @Composable
 private fun PreviewSettings() {
     AudioSaverTheme {
-        SettingsScreen(Settings(audioFormat = AudioFormat.OPUS, replayGain = true, autoInstall = true), "1.0 · NewPipeExtractor 87dea8c", {}, {}, {}, needsInstallPermission = true)
+        SettingsScreen(Settings(audioFormat = AudioFormat.OPUS, replayGain = true, autoInstall = true), "1.0 · NewPipeExtractor ${NewPipeExtractionEngine.EXTRACTOR_VERSION}", {}, {}, {}, needsInstallPermission = true)
     }
 }
 
 @Preview(showBackground = true, heightDp = 1500, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewSettingsDark() {
-    AudioSaverTheme(dark = true) { SettingsScreen(Settings(), "1.0 · NewPipeExtractor 87dea8c", {}, {}, {}) }
+    AudioSaverTheme(dark = true) { SettingsScreen(Settings(), "1.0 · NewPipeExtractor ${NewPipeExtractionEngine.EXTRACTOR_VERSION}", {}, {}, {}) }
 }

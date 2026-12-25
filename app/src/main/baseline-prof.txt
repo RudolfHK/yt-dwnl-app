@@ -4,7 +4,7 @@
 # the share sheet and the first download don't run in the slow interpreter.
 #
 # H = hot, S = used during startup, P = used after startup. Wildcards cover new classes too.
-# Check what lands in the APK: see "Faster start" in the README.
+# Check what lands in the APK: see "Baseline profile" in docs/DEVELOPMENT.md.
 
 # Every class of the app, the engine glue included, loaded and initialised early.
 Lio/github/rudolfhk/audiosaver/**;

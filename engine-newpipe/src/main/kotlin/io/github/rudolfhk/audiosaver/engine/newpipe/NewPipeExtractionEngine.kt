@@ -194,8 +194,8 @@ class NewPipeExtractionEngine(
 
         /**
          * The update check treats extractor releases published after this date as newer. Usually the
-         * commit's date. When a release has the same code, its date, so that release doesn't count as
-         * newer: 87dea8c equals v0.27.2 (2026-12-19) except for the version string.
+         * commit's date. When a later release has the same code except for its version string, that
+         * release's date, so it doesn't count as newer.
          */
         const val EXTRACTOR_DATE = "2026-12-19"
 

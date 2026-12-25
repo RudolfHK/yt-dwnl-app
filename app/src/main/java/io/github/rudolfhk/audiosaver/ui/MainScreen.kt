@@ -292,7 +292,8 @@ private fun clipboardText(context: Context): String? {
     return clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
 }
 
-private object NoActions : MainActions {
+/** For previews and the README screenshots. */
+internal object NoActions : MainActions {
     override fun onInputChanged(text: String) = Unit
     override fun onDownload() = Unit
     override fun onCancel() = Unit

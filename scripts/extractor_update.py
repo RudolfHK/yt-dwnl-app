@@ -3,7 +3,8 @@
 
 NewPipe's own `dev` branch names one extractor commit (or release) in gradle/libs.versions.toml.
 That version is used by NewPipe's users every day, so it's the safest one to follow. This script
-reads it, compares it with ours and, when it differs, updates every place that names the version.
+reads it, compares it with ours and, when it differs, updates the two files that name the version.
+Nothing else may name it (test_extractor_update.py checks that).
 
   python3 scripts/extractor_update.py              # change the files of this checkout
   python3 scripts/extractor_update.py --root DIR   # change another checkout (daily.yml: the latest release)
@@ -17,7 +18,6 @@ something can't be read.
 """
 
 import argparse
-import datetime
 import os
 import re
 import subprocess
@@ -49,14 +49,12 @@ CODE_PATHS = (
 
 
 class Files:
-    """The four files of a checkout that name the extractor version."""
+    """The two files of a checkout that name the extractor version."""
 
     def __init__(self, root):
         root = Path(root)
         self.toml = root / "gradle/libs.versions.toml"
         self.engine = root / "engine-newpipe/src/main/kotlin/io/github/rudolfhk/audiosaver/engine/newpipe/NewPipeExtractionEngine.kt"
-        self.readme = root / "README.md"
-        self.previews = root / "app/src/main/java/io/github/rudolfhk/audiosaver/ui/SettingsScreen.kt"
 
     def ours(self):
         """Our pinned version and its date (EXTRACTOR_DATE)."""
@@ -89,13 +87,8 @@ def short(version):
 
 
 def label(version, date):
-    """How the version reads in the app: "87dea8c (2026-12-15)" or "v0.27.3 (2026-12-30)"."""
+    """How the version reads in the app: "0123456 (2026-12-15)" or "v0.28.0 (2026-12-30)"."""
     return f"{short(version)} ({date})"
-
-
-def readme_name(version):
-    """How the README's "Pinned version" names it: "commit `87dea8c`" or "release `v0.27.3`"."""
-    return f"commit `{short(version)}`" if COMMIT.fullmatch(version) else f"release `{version}`"
 
 
 def compare(old, new):
@@ -127,7 +120,7 @@ def replace_once(text, pattern, new, path):
     return result
 
 
-def apply(files, old, old_date, new, new_date, today):
+def apply(files, new, new_date):
     toml = files.toml.read_text()
     toml = replace_once(toml, OUR_PIN.pattern, f'newpipe-extractor = "{new}"', files.toml)
     toml = replace_once(toml, r"(NewPipeExtractor commit the NewPipe app itself builds against \()[^)]*\)",
@@ -139,16 +132,6 @@ def apply(files, old, old_date, new, new_date, today):
                           f'const val EXTRACTOR_VERSION = "{label(new, new_date)}"', files.engine)
     engine = replace_once(engine, OUR_DATE.pattern, f'const val EXTRACTOR_DATE = "{new_date}"', files.engine)
     files.engine.write_text(engine)
-
-    readme = files.readme.read_text()
-    # Older READMEs said "commit `65cabc2` on `dev`".
-    readme = re.sub(rf"(?:(?:commit|release) )?`{re.escape(short(old))}`(?: on `dev`)?", readme_name(new), readme)
-    readme = re.sub(r"(builds against\s+)\(checked \d{4}-\d{2}-\d{2}\)", rf"\g<1>(checked {today})", readme)
-    readme = readme.replace(old_date, new_date)
-    files.readme.write_text(readme)
-
-    previews = files.previews.read_text()
-    files.previews.write_text(previews.replace(f"NewPipeExtractor {short(old)}", f"NewPipeExtractor {short(new)}"))
 
 
 def versions_table(old, old_date, new, new_date, before="Before", after="After"):
@@ -166,7 +149,7 @@ def pull_request_text(old, old_date, new, new_date, code_changed):
     return f"""NewPipe's `dev` branch now builds against NewPipeExtractor `{short(new)}` ({new_date}). Media Keep follows it.
 {same}
 {versions_table(old, old_date, new, new_date)}
-Changed here: `gradle/libs.versions.toml`, `EXTRACTOR_VERSION` and `EXTRACTOR_DATE` in `NewPipeExtractionEngine.kt`, the README and the settings preview.
+Changed here: `gradle/libs.versions.toml`, and `EXTRACTOR_VERSION` and `EXTRACTOR_DATE` in `NewPipeExtractionEngine.kt`.
 """
 
 
@@ -205,7 +188,7 @@ def main(argv=None):
         print(f"NewPipe moved from {short(old)} ({old_date}) to {short(new)} ({new_date}).")
         print(f"{len(code)} extractor files differ." if code else "The extractor's code and libraries are the same.")
         if not args.check:
-            apply(files, old, old_date, new, new_date, datetime.date.today().isoformat())
+            apply(files, new, new_date)
             out = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir()))
             body = out / "extractor-update.md"
             body.write_text(pull_request_text(old, old_date, new, new_date, bool(code)))

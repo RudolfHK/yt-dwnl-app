@@ -13,11 +13,13 @@ kotlin = "2.4.10"
 lifecycle = "2.11.0"
 material3 = "1.4.0"
 # Same NewPipeExtractor commit the NewPipe app itself builds against (2026-12-15, same code as v0.27.2),
-# served by JitPack. If JitPack ever drops the artifact, see README "Building".
+# served by JitPack. If JitPack ever drops the artifact, see docs/DEVELOPMENT.md.
 newpipe-extractor = "87dea8c68c654025d6eeb8dea80f1c211c2f5d32"
 okhttp = "5.5.0"
 # Installs the baseline profile (app/src/main/baseline-prof.txt) on phones that don't get it from Play.
 profileinstaller = "1.4.0"
+# Only for the README screenshots (ReadmeScreenshots).
+robolectric = "4.18.1"
 runner = "1.7.0"
 serialization = "1.11.0"
 
@@ -27,6 +29,7 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
+androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "compose" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling", version.ref = "compose" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "compose" }
 androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
@@ -36,6 +39,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 jump3r = { module = "de.sciss:jump3r", version.ref = "jump3r" }
 androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "junit-ext" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "runner" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }

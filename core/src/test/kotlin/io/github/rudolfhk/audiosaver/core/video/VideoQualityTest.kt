@@ -10,7 +10,7 @@ class VideoQualityTest {
     private fun s(height: Int, fps: Int = 30, codec: String? = "avc1.640028", bitrate: Int = height * 1000) =
         VideoStreamSource("https://x/$height-$fps-$codec", height * 16 / 9, height, fps, codec, bitrate, height * 10_000L)
 
-    // What YouTube's visionOS client returns for a typical video (see the README).
+    // What YouTube's visionOS client returns for a typical video (see docs/DEVELOPMENT.md).
     private val youtube = listOf(
         s(1080), s(1080, codec = "av01.0.08M.08"), s(1080, codec = "vp9"),
         s(720), s(720, fps = 60), s(720, codec = "av01.0.05M.08"),

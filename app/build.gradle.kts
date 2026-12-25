@@ -85,6 +85,11 @@ configure<ApplicationExtension> {
         buildConfig = true
     }
 
+    testOptions {
+        // The README screenshots are drawn by a test on the PC, which needs the app's resources.
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         resources {
             excludes += setOf("META-INF/README.md", "META-INF/CHANGES", "META-INF/COPYRIGHT")
@@ -115,8 +120,21 @@ dependencies {
 
     coreLibraryDesugaring(libs.android.desugar)
 
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
+}
+
+// The app's only unit test draws the screenshots for the README, so it runs only on request:
+// ./gradlew :app:testDebugUnitTest -Pscreenshots
+tasks.withType<Test>().configureEach {
+    val requested = providers.gradleProperty("screenshots").isPresent
+    onlyIf("only with -Pscreenshots") { requested }
+    systemProperty("screenshots.dir", rootDir.resolve("docs/images").path)
+    maxHeapSize = "1g"
 }
 
 /** "1.2.3" -> 1_002_003 ("1.2" counts as "1.2.0"). Each part stays below 1000, so the code fits an Int. */
