@@ -96,7 +96,7 @@ jobs:
             [ -n "${!name}" ] || missing="$missing AUDIOSAVER_$name"
           done
           if [ -n "$missing" ]; then
-            echo "::error title=No release key::Missing secrets:$missing. Create them with scripts/create-release-key.sh (docs/RELEASES.md)."
+            echo "::error title=No release key::Missing secrets:$missing. Create them with scripts/create-release-key.sh."
             exit 1
           fi
           # Pasted by hand, the text can bring spaces or line breaks along. Base64 has neither.

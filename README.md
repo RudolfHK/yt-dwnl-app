@@ -62,7 +62,7 @@ settings > Install updates automatically*.
 
 - [Development](docs/DEVELOPMENT.md): building, the modules, how a download works
 - [Testing](docs/TESTING.md): automated tests and the checklist before a release
-- [Releases](docs/RELEASES.md): the release key, publishing, automatic updates
+- [Releases](docs/RELEASES.md): publishing, automatic updates
 
 ## License
 

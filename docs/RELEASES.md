@@ -3,29 +3,6 @@
 Android installs an update only over an app signed with the same key. So there is one key for all releases. It is
 created on your computer, stays there, and is stored in the repository only as encrypted secrets.
 
-## Once: the release key
-
-In a terminal, in the project folder (on Windows *Git Bash*, which comes with Git for Windows):
-
-```
-bash scripts/create-release-key.sh
-```
-
-It asks for a password of at least 12 characters and creates `mediakeep-release.p12` in your home folder. If the GitHub
-CLI is signed in (`gh auth login`), it stores everything on GitHub for you. If not, it prints these values for *Settings >
-Secrets and variables > Actions*:
-
-| Name | Type | Value |
-|---|---|---|
-| `AUDIOSAVER_KEYSTORE_BASE64` | Secret | the text in `mediakeep-release.p12.base64.txt` |
-| `AUDIOSAVER_KEYSTORE_PASSWORD` | Secret | the password |
-| `AUDIOSAVER_KEY_ALIAS` | Secret | `mediakeep` |
-| `AUDIOSAVER_KEY_PASSWORD` | Secret | the password again |
-| `RELEASE_CERT_SHA256` | Variable | the fingerprint it printed (optional: a release with any other key then fails) |
-
-Delete the `.base64.txt` file, and keep the `.p12` file and the password in two safe places. If the key is lost, every
-phone has to uninstall and start over.
-
 ## Publish
 
 *Actions > Release > Run workflow*, with a version such as `1.0.0`. That also creates the tag. A tag pushed by hand
