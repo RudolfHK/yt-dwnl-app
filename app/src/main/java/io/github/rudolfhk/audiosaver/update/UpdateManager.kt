@@ -2,6 +2,7 @@ package io.github.rudolfhk.audiosaver.update
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.rudolfhk.audiosaver.core.update.ApkAsset
 import io.github.rudolfhk.audiosaver.core.update.BuildInfo
 import io.github.rudolfhk.audiosaver.core.update.Release
 import io.github.rudolfhk.audiosaver.core.update.UpdateChecker
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
 
 /**
@@ -37,24 +39,30 @@ class UpdateManager(
     private val _dismissedKey = MutableStateFlow(prefs.getString(K_DISMISSED, null))
     val dismissedKey: StateFlow<String?> = _dismissedKey.asStateFlow()
 
-    @Volatile private var running = false
+    private val checking = Mutex()
+
+    private fun isDue(now: Long) = UpdateChecker.isDue(prefs.getLong(K_LAST, 0), now)
 
     fun checkIfDue(enabled: Boolean, now: Long = System.currentTimeMillis()) {
-        if (!enabled || running || !UpdateChecker.isDue(prefs.getLong(K_LAST, 0), now)) return
-        running = true
-        scope.launch {
-            try {
-                val result = checker.check()
-                save(result, now)
-                _status.value = result
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Offline or GitHub unhappy: keep the last answer and try again in an hour or so.
-                prefs.edit { putLong(K_LAST, now - UpdateChecker.INTERVAL_MS + RETRY_MS) }
-            } finally {
-                running = false
-            }
+        if (!enabled || checking.isLocked || !isDue(now)) return
+        scope.launch { refreshIfDue(now) }
+    }
+
+    /** The same check, returning once it is done (for the background job). One at a time. */
+    suspend fun refreshIfDue(now: Long = System.currentTimeMillis()) {
+        if (!checking.tryLock()) return
+        try {
+            if (!isDue(now)) return
+            val result = checker.check()
+            save(result, now)
+            _status.value = result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline or GitHub unhappy: keep the last answer and try again in an hour or so.
+            prefs.edit { putLong(K_LAST, now - UpdateChecker.INTERVAL_MS + RETRY_MS) }
+        } finally {
+            checking.unlock()
         }
     }
 
@@ -79,23 +87,38 @@ class UpdateManager(
     }
 
     private fun android.content.SharedPreferences.Editor.put(prefix: String, release: Release?) {
-        if (release == null) {
-            remove("$prefix.tag"); remove("$prefix.name"); remove("$prefix.url"); remove("$prefix.published")
-        } else {
-            putString("$prefix.tag", release.tag)
-            putString("$prefix.name", release.name)
-            putString("$prefix.url", release.url)
-            putLong("$prefix.published", release.publishedAt.toEpochMilli())
+        listOf("tag", "name", "url", "published", "apk.name", "apk.url", "apk.size", "apk.sha256", "apk.checksum").forEach { remove("$prefix.$it") }
+        if (release == null) return
+        putString("$prefix.tag", release.tag)
+        putString("$prefix.name", release.name)
+        putString("$prefix.url", release.url)
+        putLong("$prefix.published", release.publishedAt.toEpochMilli())
+        release.apk?.let { apk ->
+            putString("$prefix.apk.name", apk.name)
+            putString("$prefix.apk.url", apk.url)
+            putLong("$prefix.apk.size", apk.sizeBytes)
+            putString("$prefix.apk.sha256", apk.sha256)
+            putString("$prefix.apk.checksum", apk.checksumUrl)
         }
     }
 
     private fun read(prefix: String): Release? {
         val tag = prefs.getString("$prefix.tag", null) ?: return null
+        val apk = prefs.getString("$prefix.apk.url", null)?.let { url ->
+            ApkAsset(
+                prefs.getString("$prefix.apk.name", null) ?: url.substringAfterLast('/'),
+                url,
+                prefs.getLong("$prefix.apk.size", 0),
+                prefs.getString("$prefix.apk.sha256", null),
+                prefs.getString("$prefix.apk.checksum", null),
+            )
+        }
         return Release(
             tag,
             prefs.getString("$prefix.name", tag) ?: tag,
             prefs.getString("$prefix.url", "") ?: "",
             Instant.ofEpochMilli(prefs.getLong("$prefix.published", 0)),
+            apk,
         )
     }
 

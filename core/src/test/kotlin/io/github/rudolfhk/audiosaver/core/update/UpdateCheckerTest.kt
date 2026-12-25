@@ -48,6 +48,29 @@ class UpdateCheckerTest {
 
     private fun check() = runBlocking { UpdateChecker(OkHttpClient(), build, server.url("/").toString()).check() }
 
+    private fun releaseWithAssets(assets: String) = MockResponse.Builder().body(
+        """{"tag_name":"v1.1.0","name":"Media Keep 1.1.0","html_url":"https://github.com/x/releases/v1.1.0",
+           "published_at":"2026-12-20T10:00:00Z","draft":false,"prerelease":false,"assets":[$assets]}""",
+    ).build()
+
+    @Test fun `the release's apk with GitHub's digest and the checksum file`() {
+        val sha = "a".repeat(64)
+        responses[appPath] = releaseWithAssets(
+            """{"name":"MediaKeep-1.1.0.apk.sha256","browser_download_url":"https://github.com/d/MediaKeep-1.1.0.apk.sha256","size":86},
+               {"name":"MediaKeep-1.1.0.apk","browser_download_url":"https://github.com/d/MediaKeep-1.1.0.apk","size":5478315,"digest":"sha256:${sha.uppercase()}"}""",
+        )
+        val apk = assertNotNull(check().appUpdate?.apk)
+        assertEquals(ApkAsset("MediaKeep-1.1.0.apk", "https://github.com/d/MediaKeep-1.1.0.apk", 5_478_315, sha, "https://github.com/d/MediaKeep-1.1.0.apk.sha256"), apk)
+    }
+
+    @Test fun `no digest, no apk or a malformed digest`() {
+        responses[appPath] = releaseWithAssets("""{"name":"MediaKeep-1.1.0.apk","browser_download_url":"https://github.com/d/a.apk","size":10,"digest":"sha256:xyz"}""")
+        assertEquals(ApkAsset("MediaKeep-1.1.0.apk", "https://github.com/d/a.apk", 10), check().appUpdate?.apk)
+        responses[appPath] = releaseWithAssets("""{"name":"notes.txt","browser_download_url":"https://github.com/d/notes.txt","size":10}""")
+        val update = assertNotNull(check().appUpdate, "a release without an apk is still news")
+        assertNull(update.apk)
+    }
+
     @Test fun `nothing newer`() {
         responses[appPath] = release("v1.0", "2026-11-01T10:00:00Z")
         responses[extractorPath] = release("v0.26.5", "2026-08-15T12:00:00Z")

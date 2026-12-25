@@ -29,10 +29,14 @@ configure<ApplicationExtension> {
             version = release(37)
         }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // The release workflow sets these from the git tag (v1.2 -> "1.2") and the run number; the
-        // update check compares versionName with the latest GitHub release.
-        versionCode = providers.environmentVariable("AUDIOSAVER_VERSION_CODE").orNull?.toInt() ?: 1
-        versionName = providers.environmentVariable("AUDIOSAVER_VERSION_NAME").orNull ?: "1.0"
+        // The release workflow sets the name from the tag (v1.2.3 -> "1.2.3"), and the code follows
+        // from it (1.2.3 -> 1002003), so every release installs over the one before. CI test builds
+        // set the code to their run number. The update check compares versionName with GitHub.
+        val releaseName = providers.environmentVariable("AUDIOSAVER_VERSION_NAME").orNull
+        versionCode = providers.environmentVariable("AUDIOSAVER_VERSION_CODE").orNull?.toInt()
+            ?: releaseName?.let(::versionCodeOf)
+            ?: 1
+        versionName = releaseName ?: "1.0"
 
         // Shown in the About dialog. The date is the build day (UTC) unless CI pins it.
         val buildDate = providers.environmentVariable("AUDIOSAVER_BUILD_DATE").orNull
@@ -113,4 +117,13 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
+}
+
+/** "1.2.3" -> 1_002_003 ("1.2" counts as "1.2.0"). Each part stays below 1000, so the code fits an Int. */
+fun versionCodeOf(name: String): Int {
+    val match = requireNotNull(Regex("""(\d{1,3})\.(\d{1,3})(?:\.(\d{1,3}))?""").matchEntire(name)) {
+        "Release versions look like 1.2 or 1.2.3, not \"$name\""
+    }
+    val (major, minor, patch) = match.destructured
+    return major.toInt() * 1_000_000 + minor.toInt() * 1_000 + (patch.ifEmpty { "0" }).toInt()
 }

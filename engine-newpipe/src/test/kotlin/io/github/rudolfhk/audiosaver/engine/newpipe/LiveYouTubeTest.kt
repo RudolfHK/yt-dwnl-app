@@ -12,6 +12,7 @@ import io.github.rudolfhk.audiosaver.core.pipeline.DownloadOptions
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.VideoResult
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
+import io.github.rudolfhk.audiosaver.engine.newpipe.NoVerdictWhenBlocked.Companion.final
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assume.assumeTrue
@@ -34,6 +35,9 @@ class LiveYouTubeTest {
 
     @get:Rule val tmp = TemporaryFolder()
 
+    /** A bot check on a CI server says nothing about the app: such a test is skipped, not failed. */
+    @get:Rule val blocked = NoVerdictWhenBlocked()
+
     private val client = OkHttpClient()
     private val engine by lazy { NewPipeExtractionEngine(client) }
 
@@ -55,7 +59,7 @@ class LiveYouTubeTest {
         val states = mutableListOf<DownloadState>()
         AudioDownloadPipeline(engine, HttpAudioDownloader(client), DirectoryAudioSink(out), File(tmp.root, "work"))
             .run(creativeCommonsVideo) { states += it; if (it !is DownloadState.Downloading) println(it) }
-        val done = assertIs<DownloadState.Done>(states.last(), "ended in ${states.last()}")
+        val done = assertIs<DownloadState.Done>(states.final(), "ended in ${states.last()}")
         assertEquals(null, done.taggingWarning)
         assertTrue(File(out, done.saved!!.displayName).length() > 100_000)
     }
@@ -64,7 +68,7 @@ class LiveYouTubeTest {
         val states = mutableListOf<DownloadState>()
         AudioDownloadPipeline(engine, HttpAudioDownloader(client), DirectoryAudioSink(tmp.root), tmp.root)
             .run(VideoId.of("aaaaaaaaaaa")) { states += it }
-        val failed = assertIs<DownloadState.Failed>(states.last())
+        val failed = assertIs<DownloadState.Failed>(states.final())
         println("Failure as the user sees it: ${failed.reason.userTitle} - ${failed.detail}")
         assertEquals(FailureReason.UNAVAILABLE, failed.reason)
     }
@@ -86,7 +90,7 @@ class LiveYouTubeTest {
         val states = mutableListOf<DownloadState>()
         AudioDownloadPipeline(engine, HttpAudioDownloader(client), DirectoryAudioSink(out), File(tmp.root, "work"))
             .run(creativeCommonsVideo, options = DownloadOptions(video = VideoQuality.P360)) { states += it; if (it !is DownloadState.Downloading) println(it) }
-        val done = assertIs<DownloadState.Done>(states.last(), "ended in ${states.last()}")
+        val done = assertIs<DownloadState.Done>(states.final(), "ended in ${states.last()}")
         val video = assertIs<VideoResult.Saved>(done.video, "video: ${done.video}")
         println("Video: ${video.width}x${video.height}@${video.fps}, ${video.saved.sizeBytes} bytes")
         assertTrue(video.height in 240..480)
@@ -101,7 +105,7 @@ class LiveYouTubeTest {
         val states = mutableListOf<DownloadState>()
         AudioDownloadPipeline(engine, HttpAudioDownloader(client), DirectoryAudioSink(out), File(tmp.root, "work"))
             .run(creativeCommonsVideo, options = DownloadOptions.videoOnly(VideoQuality.P360)) { states += it }
-        val done = assertIs<DownloadState.Done>(states.last(), "ended in ${states.last()}")
+        val done = assertIs<DownloadState.Done>(states.final(), "ended in ${states.last()}")
         assertEquals(null, done.saved)
         val video = assertIs<VideoResult.Saved>(done.video)
         checkWithFfprobe(File(File(out, "video"), video.saved.displayName), expectedSeconds = 635.0)

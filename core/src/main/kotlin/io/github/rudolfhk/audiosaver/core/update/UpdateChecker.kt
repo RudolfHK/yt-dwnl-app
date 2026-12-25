@@ -22,7 +22,24 @@ data class BuildInfo(
     val extractorDate: LocalDate,
 )
 
-data class Release(val tag: String, val name: String, val url: String, val publishedAt: Instant)
+/**
+ * A release; [apk] is the installable file attached to it, when there is one (this app's
+ * releases have it, NewPipeExtractor's don't).
+ */
+data class Release(val tag: String, val name: String, val url: String, val publishedAt: Instant, val apk: ApkAsset? = null)
+
+/**
+ * The APK of a release. The download is checked against [sha256] (GitHub's own digest of the
+ * upload) or, for releases without one, against the text of the "<apk>.sha256" file at [checksumUrl].
+ */
+data class ApkAsset(
+    val name: String,
+    val url: String,
+    val sizeBytes: Long,
+    /** Lower-case hex, or null when GitHub didn't give one. */
+    val sha256: String? = null,
+    val checksumUrl: String? = null,
+)
 
 /**
  * Result of a check. [appUpdate]: a newer build of this app exists. [newerExtractor]: NewPipeExtractor
@@ -82,7 +99,25 @@ class UpdateChecker(
         @SerialName("published_at") val publishedAt: String? = null,
         val draft: Boolean = false,
         val prerelease: Boolean = false,
+        val assets: List<GitHubAsset> = emptyList(),
     )
+
+    @Serializable
+    private class GitHubAsset(
+        val name: String,
+        @SerialName("browser_download_url") val url: String,
+        val size: Long = 0,
+        /** "sha256:<hex>", computed by GitHub when the file was uploaded. */
+        val digest: String? = null,
+    )
+
+    private fun apkOf(assets: List<GitHubAsset>): ApkAsset? {
+        val apk = assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) } ?: return null
+        val sha256 = apk.digest?.takeIf { it.startsWith("sha256:", ignoreCase = true) }?.substringAfter(':')?.lowercase()
+            ?.takeIf { SHA256_HEX.matches(it) }
+        val checksum = assets.firstOrNull { it.name.equals(apk.name + ".sha256", ignoreCase = true) }
+        return ApkAsset(apk.name, apk.url, apk.size, sha256, checksum?.url)
+    }
 
     private fun latest(repo: String): Release? {
         val request = Request.Builder()
@@ -100,11 +135,12 @@ class UpdateChecker(
             }
             if (release.draft || release.prerelease) return null
             val published = release.publishedAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
-            return Release(release.tag, release.name ?: release.tag, release.url, published)
+            return Release(release.tag, release.name ?: release.tag, release.url, published, apkOf(release.assets))
         }
     }
 
     companion object {
+        internal val SHA256_HEX = Regex("[0-9a-f]{64}")
         const val APP_REPO = "RudolfHK/yt-dwnl-app"
         const val EXTRACTOR_REPO = "TeamNewPipe/NewPipeExtractor"
 

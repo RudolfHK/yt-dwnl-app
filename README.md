@@ -32,7 +32,7 @@ descriptive, and without "YouTube"/"Tube", which are Google trademarks. (The sho
 name for a few days — *VidTune*, *ClipKeep*, *TuneReel* and *KeepTrack*.) People see "Media Keep"; wherever the name
 ends up in a path or file name it's written without the space: `Music/MediaKeep`, `Movies/MediaKeep`,
 `MediaKeep-1.2.apk`. Renaming again means the `app_name` string, `MediaStoreAudioSink.FOLDER` and the release file
-name in `build.yml`.
+name in `release.yml`.
 
 - New files go to `Music/MediaKeep` and `Movies/MediaKeep`. Files saved under the earlier names stay where they are
   (`…/AudioSaver`, `…/ReelTune`); the history still finds and plays them.
@@ -50,17 +50,134 @@ name in `build.yml`.
 - **Command line:** `./gradlew :app:assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`
 - **CI:** every push runs `.github/workflows/build.yml`: unit tests, lint and the debug APK (attached to the run as
   the `audiosaver-debug-apk` artifact, so you can install without building locally), plus **instrumented tests on
-  Android emulators (API 29 and 35)** that check the video and audio files the way a phone reads them. A
-  `live-youtube` job (manual: *Run workflow*) runs the real-YouTube tests — but YouTube currently answers every
-  GitHub runner with "confirm you're not a bot", so run those from a home network instead (see *Test plan*).
-- **Releases:** pushing a tag like `v1.1` builds a release APK (version name `1.1`) and publishes it as a GitHub
-  release — that is what the in-app update check looks for. It is signed with your key when the repository secrets
-  `AUDIOSAVER_KEYSTORE_BASE64` (base64 of the `.jks`), `AUDIOSAVER_KEYSTORE_PASSWORD`, `AUDIOSAVER_KEY_ALIAS` and
-  `AUDIOSAVER_KEY_PASSWORD` exist, otherwise with a debug key (installable, but updates then need the same key).
+  Android emulators (API 29 and 35)** that check the video and audio files the way a phone reads them. The
+  real-YouTube tests run in `daily.yml` (see *Daily checks*).
+- **Releases:** `release.yml`, see *Releases and updates* below.
 
 NewPipeExtractor is only published on JitPack. If JitPack ever fails to serve the pinned commit, do what NewPipe does:
 change the hash in `gradle/libs.versions.toml` (e.g. use a different, newer commit, or add/remove a character so JitPack
 rebuilds it).
+
+## Releases and updates
+
+Every release must be signed with the same key. Android installs an update only over an app with the same
+signature, so a lost key means every user has to uninstall and start over. The key lives on your computer and in
+the repository's secrets, never in the repository.
+
+### The release key (once)
+
+On your own computer, with a JDK installed (for `keytool`) and ideally the GitHub CLI signed in (`gh auth login`):
+
+```
+./scripts/create-release-key.sh
+```
+
+It asks for a password (twice, at least 12 characters) and creates `~/mediakeep-release.p12`: RSA 4096, valid for
+100 years. With `gh` it then stores the four secrets and the certificate fingerprint for you. Without `gh` it writes
+`~/mediakeep-release.p12.base64.txt` and prints what to add under *Settings > Secrets and variables > Actions*:
+
+| Name | Kind | Value |
+|---|---|---|
+| `AUDIOSAVER_KEYSTORE_BASE64` | secret | the content of the `.base64.txt` file |
+| `AUDIOSAVER_KEYSTORE_PASSWORD` | secret | the password |
+| `AUDIOSAVER_KEY_ALIAS` | secret | `mediakeep` |
+| `AUDIOSAVER_KEY_PASSWORD` | secret | the same password |
+| `RELEASE_CERT_SHA256` | variable | the fingerprint the script printed (optional, recommended) |
+
+Then delete the `.base64.txt` file and keep `mediakeep-release.p12` and the password in a password manager or a
+second safe place. Key files are in `.gitignore`.
+
+### Publishing a release
+
+*Actions > Release > Run workflow*, enter a version like `1.0.0`. Or push a tag: `git tag v1.0.0 && git push origin
+v1.0.0`. The workflow:
+
+- stops with "No release key" when a secret is missing. It never publishes a build signed with a throwaway key.
+- derives the version code from the version: `1.2.3` becomes `1002003`, so a higher version always installs over a
+  lower one. Each part goes up to 999. `1.2` counts as `1.2.0`.
+- runs the unit tests and lint, builds the release APK and checks its signature. With `RELEASE_CERT_SHA256` set, a
+  different key stops the release.
+- publishes `MediaKeep-1.0.0.apk`, its `.sha256` file, the SHA-256 and the certificate fingerprint in the release notes.
+
+*Run workflow* shows up for workflows on the default branch. On another branch, push a tag instead.
+
+Debug builds (Android Studio, the CI artifact) are signed with a different key. A phone with such a build has to
+uninstall it once before the first release installs. After that, releases update each other.
+
+### Updating in the app
+
+With *Check for updates* on, the update card offers **Download and install** when a newer release has an APK:
+
+1. The app downloads the APK from the release and compares its SHA-256 with the one GitHub lists for the file (or
+   the `.sha256` file). A wrong or missing checksum stops here.
+2. It reads the APK: same app, a higher version, signed with the same key as the installed app. A copy signed with
+   another key (a test build) gets "This copy of Media Keep is signed with a different key (a test build), so it
+   can't update itself", not a failed install.
+3. The first time, Android asks to allow "Install unknown apps" for Media Keep. The card waits and goes on after
+   *Allow*.
+4. Android shows its own "Update this app?" dialog. Android checks the signature again itself.
+
+The card shows the progress, *Cancel* during the download and a clear message with *Try again* when something fails.
+Downloads are kept in the app's cache until that version is installed.
+
+### Automatic updates (off by default)
+
+*Advanced settings > Install updates automatically* (needs *Check for updates*). A background job runs every 6
+hours or so, only on Wi-Fi (an unmetered network) with enough battery and storage, and survives reboots:
+
+1. When a check is due, it runs it. Still once a day at most.
+2. It downloads a newer release and checks it exactly like *Download and install*.
+3. While a download runs or waits, or a Media Keep screen (the share sheet too) is open, it waits: again after 15
+   minutes, then 30, 45 and so on.
+4. Android 12 and newer install it without a dialog. The app holds `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, which lets
+   an app update itself. Android needs "Install unknown apps" allowed for Media Keep once, the setting shows *Allow*
+   until it is. Afterwards a notification says "Updated to 1.0.1".
+5. Android 10 and 11 can't install without asking. There, and whenever Android wants an OK anyway, the notification
+   "Media Keep 1.0.1 is ready" opens Android's dialog.
+
+Each release is tried once. One that can't be installed here (signed with another key) isn't downloaded again.
+Turning the setting off and on again forgets that.
+
+### Daily checks (off by default)
+
+`daily.yml` does nothing on its schedule until you turn it on: *Settings > Secrets and variables > Actions >
+Variables*, add `DAILY_CHECKS` with the value `on`. *Actions > Daily checks > Run workflow* works at any time.
+
+- **Live YouTube tests:** the real-YouTube tests, every day at 05:17 UTC. When YouTube answers GitHub's network
+  with a bot check or a rate limit, the test counts as "no verdict" (skipped), not as failed. A real failure turns
+  the run red, and GitHub emails you. The run summary lists every test with its result.
+- **NewPipeExtractor updates:** reads which extractor the NewPipe app's `dev` branch builds against. When that
+  differs from ours, it changes the version everywhere (`scripts/extractor_update.py`), runs the unit tests, lint,
+  the debug build and the live tests with it, and opens a pull request with the results. A failing test makes it a
+  draft. For this, allow *Settings > Actions > General > Allow GitHub Actions to create and approve pull requests*.
+- **Automatic releases:** only with a second variable, `AUTO_RELEASE` with the value `on`. See below.
+
+GitHub runs schedules only from the default branch, and turns them off after 60 days without activity in the
+repository. Pull requests opened by Actions don't start the Build workflow: run it on the branch for the device tests.
+
+### Automatic releases (off by default)
+
+With `AUTO_RELEASE` set to `on` (next to `DAILY_CHECKS`), a newer extractor reaches the phones without you:
+
+1. The daily run takes the **latest release**, not the branch, so unreleased work never ships by itself. It changes
+   only the NewPipeExtractor version, to the one the NewPipe app builds against. A new version name for the same
+   code is skipped.
+2. The live YouTube tests run with it. A failure stops here. A bot check ("no verdict") doesn't.
+3. The commit goes to a temporary branch such as `auto-release/v1.0.1`. `build.yml` runs on it exactly as for a
+   push: unit tests, lint, the debug build and both emulators.
+4. Only when all of that passed, `release.yml` publishes it as the next patch version (`1.0.0` becomes `1.0.1`),
+   signed with the release key, with both extractor versions and the live results in the notes. The temporary
+   branch is deleted afterwards. The release's tag keeps the commit.
+5. The extractor pull request is merged too when its tests passed, so a later release from the branch keeps the new
+   extractor. `release.yml` refuses a release with an older extractor than the latest release ("Merge the extractor
+   pull request first").
+
+Phones with *Install updates automatically* then update by themselves, the others show the update card.
+
+- **The first release is by hand.** Automatic releases build on the latest one, so publish `1.0.0` yourself.
+- **Pause** by setting `AUTO_RELEASE` to anything else, or deleting it. The pull requests keep coming.
+- A failed run tries again the next day, until the latest release has NewPipe's extractor.
+- After a patch version of 999, publish the next version by hand.
 
 ## Project layout
 
@@ -87,12 +204,18 @@ core/            Pure Kotlin/JVM, no Android. Unit-tested on the JVM.
                  WorkQueue: what runs now and the single links waiting behind it
   subtitle/      SubtitleChooser (which caption track) + SubtitleConverter (YouTube srv1 or WebVTT -> SRT or LRC)
   history/       HistoryLog (JSON lines) + HistoryRecorder
-  update/        UpdateChecker: latest app / NewPipeExtractor release from api.github.com
+  update/        UpdateChecker: latest app / NewPipeExtractor release from api.github.com,
+                 ApkDownloader: the release APK, checked against its SHA-256,
+                 BackgroundUpdate: what "Install updates automatically" does next
 engine-newpipe/  The ONLY module that imports NewPipeExtractor (pure JVM)
 app/             Android: Compose UI, quick share sheet (ShareActivity), foreground service with the queue,
                  notifications, MediaStore sink, advanced settings, MediaCodec decoder, Bitmap cover cropper,
-                 tag-review dialog, update card, MediaFiles (delete with Android's consent),
-                 baseline-prof.txt (startup profile)
+                 tag-review dialog, update card, AppUpdater (download, check, Android's installer),
+                 AutoUpdates + UpdateJob (installing updates in the background),
+                 MediaFiles (delete with Android's consent), baseline-prof.txt (startup profile)
+scripts/         create-release-key.sh (once, on your computer), extractor_update.py and live_summary.py (daily.yml)
+.github/         build.yml (every push), release.yml (releases), daily.yml (daily checks and automatic releases,
+                 off by default)
 ```
 
 **Swapping the extraction engine** (this *will* be needed one day — YouTube breaks extractors on purpose): write a new
@@ -185,7 +308,9 @@ YouTube offers audio-only streams as AAC-LC ~128 kbps in MP4 (itag 140), HE-AAC 
   WorkManager was not needed for a single, user-started, non-deferrable job.)
 - **Scoped storage:** `MediaStore.Audio.Media` insert with `RELATIVE_PATH = Music/MediaKeep` and `IS_PENDING`, so no
   `READ/WRITE_EXTERNAL_STORAGE` permission at all (minSdk 29 is what makes this true on every supported device).
-  Permissions requested: `INTERNET`, `FOREGROUND_SERVICE(_DATA_SYNC)`, and optional `POST_NOTIFICATIONS`.
+  Permissions requested: `INTERNET`, `FOREGROUND_SERVICE(_DATA_SYNC)`, optional `POST_NOTIFICATIONS`, and for
+  updates `REQUEST_INSTALL_PACKAGES`. *Install updates automatically* adds `UPDATE_PACKAGES_WITHOUT_USER_ACTION`,
+  `RECEIVE_BOOT_COMPLETED` (the job survives reboots) and `ACCESS_NETWORK_STATE` (it waits for Wi-Fi).
 
 ### Design decisions carried over from the server-side (yt-dlp/FastAPI) implementation
 
@@ -427,7 +552,8 @@ and in the history.
 | **Quick save when sharing** | on | Sharing a video link opens the small sheet over the other app. Off: sharing opens the whole app with the link filled in. |
 | **Only new songs** | on | Re-opening a mix/album/playlist ticks only songs the history hasn't saved as audio yet; the others are marked "saved before" and can still be ticked. |
 | **Parallel chunk downloads** | off | **Shows what it gains:** while the video downloads, "Parallel download: 3 connections · ≈2.4× as fast as one connection", afterwards a summary on the result card ("Downloaded over 3 connections at 6.1 MB/s · ≈2.7× …", or "no faster than one connection on this network", or why it wasn't used: file too small, server sends whole files only, YouTube allowed only one connection); the notification says "3 connections". The single-connection speed is *measured*: the first chunk is always fetched alone and timed from a quarter of the way in (so connection set-up doesn't make one connection look slow); the parallel phase's average is compared with it. Parallel chunks go over **HTTP/1.1 on purpose** — over HTTP/2, which YouTube's servers speak, OkHttp would multiplex the "parallel" requests onto *one* connection (it did until December 2026; a test against an HTTP/2 server now checks they're separate). Big video files are fetched over up to 3 connections (2 MB chunks into their place in the file). The first chunk always goes alone, to settle the request style; on HTTP 429 the download drops back to one connection instead of failing; a host that ignores Range falls back to the normal download. |
-| **Check for updates** | on | At most once a day, two anonymous requests to `api.github.com` (nothing else, nothing about you): this app's latest release and NewPipeExtractor's. A card says when a newer app build exists, or when NewPipeExtractor has a release newer than the built-in version (About shows which). That's usually the fix when YouTube breaks things. "YouTube changed something" errors then also say so. Dismissing hides the card until a different release appears; offline it retries an hour later. |
+| **Check for updates** | on | At most once a day, two anonymous requests to `api.github.com` (nothing else, nothing about you): this app's latest release and NewPipeExtractor's. A card says when a newer app build exists, or when NewPipeExtractor has a release newer than the built-in version (About shows which). That's usually the fix when YouTube breaks things. "YouTube changed something" errors then also say so. Dismissing hides the card until a different release appears; offline it retries an hour later. For a newer app release the card offers *Download and install* (see *Updating in the app*). |
+| **Install updates automatically** | off | Needs *Check for updates*. Installs a new release in the background, only on Wi-Fi, while Media Keep is closed and nothing downloads. Android 12 and newer install without asking (after allowing "Install unknown apps" once), Android 10 and 11 show a notification to tap. See *Automatic updates*. |
 
 ## Look and feel
 
@@ -513,11 +639,17 @@ through Compose's profile. The whole profile grew from 10,030 to 11,832 rules.
 | `SubtitlesTest` (11) | track choice (people over speech recognition, phone language exact then base, English, then the first), srv1 with double escaping, overlaps and empty or self-closing cues, WebVTT with header, notes, cue settings, inline tags and hours, YouTube roll-up repeats removed, SRT output, cues without a duration; LRC output (header without brackets, wrapped lines joined, blank line in breaks, over an hour), sound labels and ♪ left out, cut shifts and drops cues |
 | `BugReportTest` (4) | the report's lines in order, no video line without a video, `ip=` and IPv4 addresses hidden, very long messages cut |
 | `TimeCodesTest` (4) | `m:ss` / `h:mm:ss` / seconds / fractions, invalid input, ranges, plain digits on an Arabic phone |
-| `UpdateCheckerTest` (8) | nothing newer, newer extractor than the pinned commit date, release on the pinned day isn't newer, newer app wins the hint, prereleases ignored, HTTP errors/garbage throw, version comparison, once a day |
+| `ApkDownloaderTest` (9) | the update APK: checked against GitHub's digest with progress, or against the `.sha256` file. A wrong checksum, a short download or no checksum at all keeps nothing. HTTPS only. An already checked download is reused, cancel stops a stalled download at once, old downloads are cleaned up |
+| `BackgroundUpdateTest` (8) | *Install updates automatically*: off stops the job, nothing newer or no APK does nothing, Android 12+ installs without a dialog and 10/11 ask, a running download or an open screen waits, a release is tried once, a newer one again |
+| `AutoUpdateOnDeviceTest` (5, **Android emulator, API 29 + 35, in CI**) | the job follows the setting (scheduled, kept, gone), waits for an unmetered network, battery and storage and survives reboots. An automatic installer session asks Android for no dialog (API 31+), the card's keeps it. Android's question becomes a notification, not a dialog over the app. After an update that notification goes |
+| `test_extractor_update.py` (12, **Python**, `python3 -m unittest discover -s scripts`) | the extractor bump on copies of the real files: a commit or a release named the same way everywhere, back from a release to a commit, the old wording replaced, a missing entry stops it. NewPipe's version read, odd values refused. The outputs for Actions: up to date changes nothing, new code, a new name for the same code, *check only* |
+| `UpdateOnDeviceTest` (5, **Android emulator, API 29 + 35, in CI**) | before Android's installer: a broken download isn't an app, the installed version isn't an update, another app is refused, the installed key is recognised. Android's answers (confirm, cancel, conflict, other) become the right card states |
+| `NoVerdictWhenBlockedTest` (4) | a bot check or rate limit, also deep inside another error or as the end of a download, makes a live test "no verdict". Every other failure stays a failure |
+| `UpdateCheckerTest` (10) | the release APK with its digest or `.sha256` file (malformed digests and releases without an APK ignored), nothing newer, newer extractor than the pinned commit date, release on the pinned day isn't newer, newer app wins the hint, prereleases ignored, HTTP errors/garbage throw, version comparison, once a day |
 | `AudioProcessingOnDeviceTest` (7, **Android emulator, API 29 + 35, in CI**) | MediaCodec decodes AAC and Opus (rate, channels, length); loudness and silence through MediaCodec match ffmpeg; Bitmap cover crop skips letterbox bars (square for songs, 16:9 for videos); Android reads covers from M4A and MP3 (`getEmbeddedPicture`), Opus tags, MediaExtractor/MediaPlayer accept the Opus/MP3/cut M4A; MediaStore keeps `.opus` / `.mp3` names |
 | `TransferRateTest` (6) | nothing before a second of data, follows speed changes within the window, smooths bursts, no estimate when stalled or the size is unknown, absurd estimates hidden, restart resets; "1.8 MB/s" / "3 min 05 s" formatting |
 | `SubtitleOnDeviceTest` (2, **Android emulator, API 29 + 35, in CI**) | where Android lets the app put a `.srt` and a `.lrc`: `Movies/MediaKeep` next to the videos and `Music/MediaKeep/<album>` next to the songs on API 35, `Download/MediaKeep` on API 29 (Android 10 refuses non-media files in Movies/ and Music/); the bytes read back unchanged |
-| `SettingsOnDeviceTest` (3, **Android emulator, API 29 + 35, in CI**) | *Subtitles for videos* and *Lyrics for music* are off on a new install (no caption languages asked for), lyrics turned on survive a restart and *Reset* turns them off again, an earlier *Save subtitles* choice is kept |
+| `SettingsOnDeviceTest` (4, **Android emulator, API 29 + 35, in CI**) | *Subtitles for videos* and *Lyrics for music* are off on a new install (no caption languages asked for), lyrics turned on survive a restart and *Reset* turns them off again, an earlier *Save subtitles* choice is kept. *Install updates automatically* is off, stays on after a restart and does nothing without *Check for updates* |
 | `DeleteOnDeviceTest` (3, **Android emulator, API 29 + 35, in CI**) | "delete the files too": the app's own audio, video, `.lrc` and `.srt` files are deleted without a question and are gone from MediaStore. A file deleted earlier in another app is counted as "gone already" (no system prompt, no error) and doesn't stop the others |
 | `PipelineOnDeviceTest` (4, **Android emulator, API 29 + 35, in CI**) | the whole pipeline on Android (MediaCodec, Bitmap cropper, MediaStore; YouTube replaced by an interceptor serving fixtures with Range support), each saved file read back through its `content://` URI with `MediaMetadataRetriever` and `MediaPlayer`: MP3 (default) with tags and cover; **M4A as a regular file** (no `moof`, `moov` first, right duration, cover); Opus; audio + video |
 | `FailureExplainerTest` (6) | every reason has a title/explanation/action and agrees on retrying; real messages (NewPipe, OkHttp, Android, own) map to the specific story: no internet vs timeout vs secure connection vs interrupted, HTTP 403/404/5xx, merge failure, early end, background time limit, full storage, permission |
@@ -528,7 +660,7 @@ through Compose's profile. The whole profile grew from 10,030 to 11,832 rules.
 | `FileNamesTest` (4) | album track numbers in plain digits on Arabic, Persian, Bengali and Marathi phones (`03 - Title`, not `٠٣ - Title`), long file and folder names never cut through an emoji, an emoji that fits is kept |
 | `DistinctFormatSinkTest` (2) | a format the decoder reports again reaches the sink only when it changed, the same format reported mid-track leaves the MP3 byte-identical (without the guard LAME starts over) |
 | `NewPipeExtractionEngineTest` (12) | Opus stream choice (original track, highest bitrate, progressive only); NewPipe exception → `FailureReason` mapping keeps the original message; stream choice (original track, M4A over Opus, bitrate, progressive only); "- Topic" cleanup; playlist entries → items (incl. `&list=` URLs), non-downloadable entries, album title prefix; only progressive MP4 video-only streams offered, size from itag data or the "1080p60" label |
-| `LiveYouTubeTest` (6) + `LiveStreamRequestDiagnostic` (1), opt-in: `LIVE_YOUTUBE=1 ./gradlew :engine-newpipe:test --tests '*Live*'` | Real YouTube: resolves a Creative-Commons video, full pipeline to a tagged file, unavailable ID → `UNAVAILABLE`, lists that video's mix and loads a second page, saves a merged ≤480p MP4 (audio + video, and video only) and checks it with ffprobe/ffmpeg; the diagnostic prints which request styles YouTube's stream servers accept. Needs a network YouTube doesn't bot-check (not GitHub's runners). **Run this first when "downloads stopped working"** — it tells you whether YouTube/the extractor broke. |
+| `LiveYouTubeTest` (6) + `LiveStreamRequestDiagnostic` (1), opt-in: `LIVE_YOUTUBE=1 ./gradlew :engine-newpipe:test --tests '*Live*'` | Real YouTube: resolves a Creative-Commons video, full pipeline to a tagged file, unavailable ID → `UNAVAILABLE`, lists that video's mix and loads a second page, saves a merged ≤480p MP4 (audio + video, and video only) and checks it with ffprobe/ffmpeg; the diagnostic prints which request styles YouTube's stream servers accept. A bot check or rate limit makes a test "no verdict" (skipped), not failed. Runs daily in `daily.yml` once `DAILY_CHECKS` is `on`. **Run this first when "downloads stopped working"** — it tells you whether YouTube/the extractor broke. |
 
 ### Manual, on a device or emulator
 
@@ -649,6 +781,15 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     in a note: versions, Android, device, reason, message and the video link, no IP address.
 31. **Side menu.** ☰ → ✕ closes the menu. From History or Settings, ☰ → *Download* goes back to the main screen;
     *Download* is marked while the main screen shows.
+32. **Update from the app.** Install release 1.0.0, publish 1.0.1, open the app (or turn *Check for updates* off and
+    on): the card says *Download and install*. Tap it: progress, then Android asks once for "Install unknown apps",
+    then "Update this app?". After *Update* the app restarts as 1.0.1 with history and settings kept. With a debug
+    build installed instead, the card says the copy is signed with a different key and nothing is installed.
+33. **Automatic update.** With 1.0.0 installed, turn on *Install updates automatically* (on Android 12+ tap *Allow*
+    once), publish 1.0.1, close the app and stay on Wi-Fi. `adb shell cmd jobscheduler run -f
+    io.github.rudolfhk.audiosaver 1` starts the job at once. Android 12+: the app updates without a dialog, then
+    "Updated to 1.0.1". Android 10 and 11: "Media Keep 1.0.1 is ready", a tap opens Android's dialog. With the app
+    open or a download running, nothing happens until it's closed.
 
 ## Known limitations
 
@@ -661,6 +802,8 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
 - Cuts of M4A/Opus snap to codec frames (≈20–23 ms); that's inaudible, but not sample-exact.
 - The update check can only see releases published on GitHub (tags `v*` in this repository); a self-built APK with a
   higher version simply never sees a card.
+- *Download and install* works only for copies signed with the release key. A debug build has to be uninstalled
+  once. Only *Install updates automatically* on Android 12 and newer updates without Android's dialog.
 - Video: H.264 only, so at most 1080p (YouTube serves higher resolutions only as VP9/AV1).
 - Not yet verified against real YouTube: the request style YouTube's stream servers accept (see above; the app
   falls back automatically) and very long videos. Run the live tests from a home network to confirm.

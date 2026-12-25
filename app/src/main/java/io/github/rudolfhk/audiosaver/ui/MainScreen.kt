@@ -140,7 +140,7 @@ fun MainScreen(
 
             val update = state.update
             if (update != null && state.updateSummary != null) {
-                item { UpdateCard(update, state.updateSummary, actions::onOpenUpdate) { actions.onDismissUpdate(update) } }
+                item { UpdateCard(update, state.updateSummary, state.install, actions) }
             }
 
             item {
