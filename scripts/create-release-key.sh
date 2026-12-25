@@ -17,8 +17,22 @@ if [ -e "$out" ]; then
   echo "$out exists already. A second key would break updates, so nothing was changed." >&2
   exit 1
 fi
+# keytool comes with every JDK. Android Studio brings one, so look in its usual places too
+# (Windows in Git Bash, macOS, Linux).
 if ! command -v keytool >/dev/null 2>&1; then
-  echo "keytool not found. It comes with every JDK, for example Android Studio's: <Android Studio>/jbr/bin/keytool" >&2
+  for dir in "/c/Program Files/Android/Android Studio/jbr/bin" \
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin" \
+    "$HOME/android-studio/jbr/bin" "/opt/android-studio/jbr/bin" "/snap/android-studio/current/jbr/bin"; do
+    if [ -e "$dir/keytool" ] || [ -e "$dir/keytool.exe" ]; then
+      PATH="$dir:$PATH"
+      break
+    fi
+  done
+fi
+if ! command -v keytool >/dev/null 2>&1; then
+  echo "keytool not found. It is in Android Studio's folder, under jbr/bin. Add that folder first, for example:" >&2
+  # shellcheck disable=SC2016 # printed as is, for copying
+  echo '  export PATH="/c/Program Files/Android/Android Studio/jbr/bin:$PATH"' >&2
   exit 1
 fi
 
@@ -39,8 +53,9 @@ keytool -genkeypair -keystore "$out" -storetype PKCS12 -alias "$alias_name" \
   -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Media Keep" \
   -storepass:env MK_KEY_PASSWORD -keypass:env MK_KEY_PASSWORD >/dev/null
 chmod 600 "$out"
+# Without carriage returns, which keytool on Windows may print.
 fingerprint=$(keytool -list -v -keystore "$out" -storepass:env MK_KEY_PASSWORD -alias "$alias_name" \
-  | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1)
+  | tr -d '\r' | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1)
 
 echo
 echo "Key created: $out"

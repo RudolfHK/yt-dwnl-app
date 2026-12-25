@@ -140,7 +140,13 @@ jobs:
             echo "::error title=Signature::apksigner printed no certificate."
             exit 1
           fi
-          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d ': ' | tr 'A-F' 'a-f')
+          # Only the hex digits count: keytool prints AB:CD:..., apksigner abcd..., and a pasted value
+          # can bring spaces, a line break or a carriage return (Windows) along.
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -dc '0-9A-Fa-f' | tr 'A-F' 'a-f')
+          if [ -n "$EXPECTED_CERT" ] && [ "${#expected}" -ne 64 ]; then
+            echo "::error title=Signature::RELEASE_CERT_SHA256 must be the certificate's SHA-256: 64 hex digits, colons allowed."
+            exit 1
+          fi
           if [ -n "$expected" ] && [ "$cert" != "$expected" ]; then
             echo "::error title=Signature::Signed with $cert, but RELEASE_CERT_SHA256 says $expected."
             exit 1

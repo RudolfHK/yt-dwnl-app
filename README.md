@@ -66,7 +66,8 @@ the repository's secrets, never in the repository.
 
 ### The release key (once)
 
-On your own computer, with a JDK installed (for `keytool`) and ideally the GitHub CLI signed in (`gh auth login`):
+On your own computer, in a bash terminal (on Windows *Git Bash*, which comes with Git for Windows), ideally with the
+GitHub CLI signed in (`gh auth login`). The script finds `keytool` in Android Studio's usual folders:
 
 ```
 ./scripts/create-release-key.sh
@@ -781,15 +782,17 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     in a note: versions, Android, device, reason, message and the video link, no IP address.
 31. **Side menu.** ☰ → ✕ closes the menu. From History or Settings, ☰ → *Download* goes back to the main screen;
     *Download* is marked while the main screen shows.
-32. **Update from the app.** Install release 1.0.0, publish 1.0.1, open the app (or turn *Check for updates* off and
-    on): the card says *Download and install*. Tap it: progress, then Android asks once for "Install unknown apps",
-    then "Update this app?". After *Update* the app restarts as 1.0.1 with history and settings kept. With a debug
-    build installed instead, the card says the copy is signed with a different key and nothing is installed.
+32. **Update from the app.** Install release 1.0.0, publish 1.0.1, turn *Check for updates* off and on (or open the
+    app a day later): the card says *Download and install*. Tap it: progress, then Android asks once for "Install
+    unknown apps", then "Update this app?". After *Update* the app restarts as 1.0.1 with history and settings
+    kept. With a debug build installed instead, the card says the copy is signed with a different key and nothing
+    is installed.
 33. **Automatic update.** With 1.0.0 installed, turn on *Install updates automatically* (on Android 12+ tap *Allow*
-    once), publish 1.0.1, close the app and stay on Wi-Fi. `adb shell cmd jobscheduler run -f
-    io.github.rudolfhk.audiosaver 1` starts the job at once. Android 12+: the app updates without a dialog, then
-    "Updated to 1.0.1". Android 10 and 11: "Media Keep 1.0.1 is ready", a tap opens Android's dialog. With the app
-    open or a download running, nothing happens until it's closed.
+    once) and publish 1.0.1. The app asks GitHub once a day at most, so turn *Check for updates* off and on again:
+    that asks at once. Close the app and stay on Wi-Fi. `adb shell cmd jobscheduler run -f
+    io.github.rudolfhk.audiosaver 1` starts the job at once, otherwise it runs within about 6 hours. Android 12+:
+    the app updates without a dialog, then "Updated to 1.0.1". Android 10 and 11: "Media Keep 1.0.1 is ready", a
+    tap opens Android's dialog. With the app open or a download running, nothing happens until it's closed.
 
 ## Known limitations
 
