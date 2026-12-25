@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -47,6 +46,7 @@ import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import io.github.rudolfhk.audiosaver.media.DeleteResult
 import io.github.rudolfhk.audiosaver.media.MediaFiles
+import io.github.rudolfhk.audiosaver.settings.ThemeMode
 import io.github.rudolfhk.audiosaver.ui.AboutDialog
 import io.github.rudolfhk.audiosaver.ui.AppDrawer
 import io.github.rudolfhk.audiosaver.ui.AudioSaverTheme
@@ -67,7 +67,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ThemedActivity() {
 
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -119,6 +119,14 @@ class MainActivity : ComponentActivity() {
             viewModel.removeFromQueue(videoId)
         }
         override fun onClearQueue() = viewModel.clearQueue()
+    }
+
+    private fun chooseTheme(mode: ThemeMode) {
+        val theme = audioSaverApp.theme
+        if (mode == theme.mode.value) return
+        theme.set(mode)
+        // Newer versions restart the screen themselves. What it shows, the open menu too, is kept.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) recreate()
     }
 
     /** A short note when a download didn't start right away. */
@@ -213,6 +221,7 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val pendingReview by viewModel.pendingReview.collectAsStateWithLifecycle()
             val duplicate by viewModel.duplicate.collectAsStateWithLifecycle()
+            val theme by audioSaverApp.theme.mode.collectAsStateWithLifecycle()
             var showHistory by rememberSaveable { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showHelp by rememberSaveable { mutableStateOf(false) }
@@ -278,7 +287,7 @@ class MainActivity : ComponentActivity() {
                         add(MenuEntry(stringResource(R.string.help_title), R.drawable.ic_help) { showHelp = true })
                         add(MenuEntry(stringResource(R.string.about_menu), R.drawable.ic_info) { showAbout = true })
                     }
-                    AppDrawer(drawerState, entries, footer = viewModel.buildDescription) {
+                    AppDrawer(drawerState, entries, theme, ::chooseTheme, footer = viewModel.buildDescription) {
                         when {
                             showSettings -> {
                                 BackHandler { showSettings = false }

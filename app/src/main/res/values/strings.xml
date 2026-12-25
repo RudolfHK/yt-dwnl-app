@@ -123,6 +123,10 @@
     <string name="drawer_close">Close menu</string>
     <string name="drawer_download">Download</string>
     <string name="drawer_tagline">Songs and videos from YouTube links</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
     <string name="drawer_settings_changed" tools:ignore="PluralsCandidate">%1$d changed</string>
     <string name="help_title">Help</string>
     <string name="about_version">Version %1$s · built %2$s</string>

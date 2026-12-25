@@ -15,6 +15,7 @@ import io.github.rudolfhk.audiosaver.download.TagReviewQueue
 import io.github.rudolfhk.audiosaver.media.BitmapCoverCropper
 import io.github.rudolfhk.audiosaver.media.MediaCodecPcmDecoder
 import io.github.rudolfhk.audiosaver.settings.AdvancedSettings
+import io.github.rudolfhk.audiosaver.settings.ThemeSetting
 import io.github.rudolfhk.audiosaver.ui.FormatChoice
 import io.github.rudolfhk.audiosaver.ui.FormatPreferences
 import io.github.rudolfhk.audiosaver.update.AppUpdater
@@ -65,6 +66,9 @@ class AudioSaverApp : Application() {
 
     val settings: AdvancedSettings by lazy { AdvancedSettings(this) }
 
+    /** Light, dark or like the system. */
+    val theme: ThemeSetting by lazy { ThemeSetting(this) }
+
     /** Audio, video or both: one remembered choice for the app and the share sheet. */
     val formats: FormatChoice by lazy { FormatChoice(FormatPreferences(this)) }
 
@@ -104,6 +108,7 @@ class AudioSaverApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        theme.onAppStart()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivities.incrementAndGet()

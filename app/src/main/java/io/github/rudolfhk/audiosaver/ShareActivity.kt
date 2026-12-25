@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,7 +23,7 @@ import io.github.rudolfhk.audiosaver.ui.ShareSheet
  * playlists and anything that isn't a plain video link open the full app instead, as does
  * everything when "Quick save when sharing" is off.
  */
-class ShareActivity : ComponentActivity() {
+class ShareActivity : ThemedActivity() {
 
     private var pending: VideoId? = null
 

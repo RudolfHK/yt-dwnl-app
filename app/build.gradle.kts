@@ -126,6 +126,7 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 }
 
 // The app's only unit test draws the screenshots for the README, so it runs only on request:

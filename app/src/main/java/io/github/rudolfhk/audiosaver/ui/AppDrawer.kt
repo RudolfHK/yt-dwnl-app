@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -19,6 +22,9 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.rudolfhk.audiosaver.R
+import io.github.rudolfhk.audiosaver.settings.ThemeMode
 import kotlinx.coroutines.launch
 
 /** One destination in the side menu; [selected] marks the screen that is showing now. */
@@ -53,6 +60,8 @@ class MenuEntry(
 fun AppDrawer(
     drawerState: DrawerState,
     entries: List<MenuEntry>,
+    theme: ThemeMode,
+    onTheme: (ThemeMode) -> Unit,
     footer: String,
     content: @Composable () -> Unit,
 ) {
@@ -83,7 +92,8 @@ fun AppDrawer(
                                 }
                             }
                             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            // Scrolls when the phone is held sideways.
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 entries.forEach { entry ->
                                     NavigationDrawerItem(
                                         label = { Text(entry.label) },
@@ -97,8 +107,9 @@ fun AppDrawer(
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                                     )
                                 }
+                                HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
+                                ThemePicker(theme, onTheme, Modifier.padding(horizontal = 24.dp))
                             }
-                            Spacer(Modifier.weight(1f))
                             Text(
                                 footer,
                                 style = MaterialTheme.typography.bodySmall,
@@ -111,6 +122,41 @@ fun AppDrawer(
             },
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides direction) { content() }
+        }
+    }
+}
+
+/** System, light or dark, applied right away. The menu stays open to compare. */
+@Composable
+private fun ThemePicker(selected: ThemeMode, onSelect: (ThemeMode) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.theme_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEachIndexed { i, mode ->
+                SegmentedButton(
+                    selected = mode == selected,
+                    onClick = { onSelect(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
+                    // No check mark: with it, "System" is cut off when the phone uses large text.
+                    icon = {},
+                ) {
+                    Text(
+                        stringResource(
+                            when (mode) {
+                                ThemeMode.SYSTEM -> R.string.theme_system
+                                ThemeMode.LIGHT -> R.string.theme_light
+                                ThemeMode.DARK -> R.string.theme_dark
+                            },
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
