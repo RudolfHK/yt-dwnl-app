@@ -1,0 +1,4 @@
+# Shell scripts keep LF line endings, also in a Windows checkout. Git for Windows converts text
+# files to CRLF by default, and bash can't run a script with CRLF line endings.
+*.sh text eol=lf
+gradlew text eol=lf
