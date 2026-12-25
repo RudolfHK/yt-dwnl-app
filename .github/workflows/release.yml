@@ -96,7 +96,7 @@ jobs:
             [ -n "${!name}" ] || missing="$missing AUDIOSAVER_$name"
           done
           if [ -n "$missing" ]; then
-            echo "::error title=No release key::Missing secrets:$missing. Create them with scripts/create-release-key.sh (README: Releasing)."
+            echo "::error title=No release key::Missing secrets:$missing. Create them with scripts/create-release-key.sh (docs/RELEASES.md)."
             exit 1
           fi
           # Pasted by hand, the text can bring spaces or line breaks along. Base64 has neither.
@@ -187,15 +187,18 @@ jobs:
           Every release is signed with this same certificate.
           NOTES
 
+      # GitHub's own CLI, so no third-party action runs in the job that has the signing key. It
+      # uploads the files before the release is public: phones never see a release without its APK.
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: ${{ inputs.ref || github.sha }}
-          name: Media Keep ${{ steps.version.outputs.name }}
-          body_path: notes.md
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            ${{ steps.apk.outputs.file }}
-            ${{ steps.apk.outputs.file }}.sha256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ inputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NAME: Media Keep ${{ steps.version.outputs.name }}
+          FILE: ${{ steps.apk.outputs.file }}
+          SHA: ${{ inputs.ref || github.sha }}
+        run: |
+          options=(--title "$NAME" --notes-file notes.md --generate-notes)
+          # "Run workflow" and daily.yml create the tag here. A pushed tag is there already.
+          if [ -n "$INPUT" ]; then options+=(--target "$SHA"); else options+=(--verify-tag); fi
+          gh release create "$TAG" "$FILE" "$FILE.sha256" "${options[@]}"

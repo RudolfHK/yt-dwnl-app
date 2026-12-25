@@ -120,30 +120,43 @@ jobs:
           } >> "$BODY"
           cat "$BODY" >> "$GITHUB_STEP_SUMMARY"
 
+      # Plain git and GitHub's CLI: no third-party action runs in a job that may write here.
       - name: Open the pull request
         id: pr
         if: steps.open.outputs.exists == 'false'
-        uses: peter-evans/create-pull-request@v7
-        with:
-          branch: extractor/${{ steps.newer.outputs.short }}
-          title: NewPipeExtractor ${{ steps.newer.outputs.short }}, as in NewPipe
-          commit-message: Follow NewPipe to NewPipeExtractor ${{ steps.newer.outputs.short }} (${{ steps.newer.outputs.date }})
-          body-path: ${{ steps.newer.outputs.body }}
-          draft: ${{ steps.tests.outcome != 'success' }}
-          add-paths: |
-            gradle/libs.versions.toml
-            engine-newpipe/src/main/kotlin/io/github/rudolfhk/audiosaver/engine/newpipe/NewPipeExtractionEngine.kt
-            README.md
-            app/src/main/java/io/github/rudolfhk/audiosaver/ui/SettingsScreen.kt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: extractor/${{ steps.newer.outputs.short }}
+          SHORT: ${{ steps.newer.outputs.short }}
+          DATE: ${{ steps.newer.outputs.date }}
+          BODY: ${{ steps.newer.outputs.body }}
+          DRAFT: ${{ steps.tests.outcome != 'success' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -q -c "$BRANCH"
+          git add gradle/libs.versions.toml engine-newpipe/src/main/kotlin/io/github/rudolfhk/audiosaver/engine/newpipe/NewPipeExtractionEngine.kt
+          git commit -q -m "Follow NewPipe to NewPipeExtractor $SHORT ($DATE)"
+          git push -q origin "$BRANCH"
+          if ! number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="NewPipeExtractor $SHORT, as in NewPipe" \
+            -f head="$BRANCH" -f base="$GITHUB_REF_NAME" -F draft="$DRAFT" -F body=@"$BODY" --jq .number); then
+            # Without the branch, the next run tries again.
+            git push -q origin --delete "$BRANCH"
+            echo "::error title=Extractor update::GitHub refused the pull request. Allow it: Settings > Actions > General > Workflow permissions > Allow GitHub Actions to create and approve pull requests."
+            exit 1
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Opened pull request #$number." >> "$GITHUB_STEP_SUMMARY"
 
       # With automatic releases on, this branch follows too. Otherwise a later release from it
       # would go back to the older extractor (release.yml refuses that).
       - name: Merge it
-        if: vars.AUTO_RELEASE == 'on' && steps.tests.outcome == 'success' && steps.pr.outputs.pull-request-number != ''
+        if: vars.AUTO_RELEASE == 'on' && steps.tests.outcome == 'success' && steps.pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ steps.pr.outputs.pull-request-number }}
-          HEAD: ${{ steps.pr.outputs.pull-request-head-sha }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD: ${{ steps.pr.outputs.head }}
         run: |
           gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/merge" -f merge_method=merge -f sha="$HEAD" > /dev/null
           echo "Merged pull request #$NUMBER (AUTO_RELEASE is on)." >> "$GITHUB_STEP_SUMMARY"
@@ -174,7 +187,7 @@ jobs:
           if tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/error.txt"); then
             :
           elif grep -q "HTTP 404" "$RUNNER_TEMP/error.txt"; then
-            echo "No release yet. Publish the first one by hand (README: Publishing a release). Automatic releases build on it." >> "$GITHUB_STEP_SUMMARY"
+            echo "No release yet. Publish the first one by hand (docs/RELEASES.md). Automatic releases build on it." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           else
             cat "$RUNNER_TEMP/error.txt"
