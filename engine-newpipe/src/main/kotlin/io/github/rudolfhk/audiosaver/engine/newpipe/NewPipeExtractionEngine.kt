@@ -189,11 +189,15 @@ class NewPipeExtractionEngine(
     }
 
     companion object {
-        /** Keep in sync with gradle/libs.versions.toml - only used in error messages. */
-        const val EXTRACTOR_VERSION = "65cabc2 (dev, 2026-10-05)"
+        /** Keep in sync with gradle/libs.versions.toml. Shown in About, diagnostics and error messages. */
+        const val EXTRACTOR_VERSION = "87dea8c (2026-12-15)"
 
-        /** Date of that commit: the update check treats extractor releases after it as newer. */
-        const val EXTRACTOR_DATE = "2026-10-05"
+        /**
+         * The update check treats extractor releases published after this date as newer. Usually the
+         * commit's date. When a release has the same code, its date, so that release doesn't count as
+         * newer: 87dea8c equals v0.27.2 (2026-12-19) except for the version string.
+         */
+        const val EXTRACTOR_DATE = "2026-12-19"
 
         @Volatile private var initialized = false
 

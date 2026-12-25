@@ -16,7 +16,7 @@ import java.time.ZoneOffset
 data class BuildInfo(
     /** This app's version name, e.g. "1.2" or "1.2.0". */
     val appVersion: String,
-    /** Human-readable, e.g. "65cabc2 (dev, 2026-10-05)". */
+    /** Human-readable, e.g. "87dea8c (2026-12-15)". */
     val extractorVersion: String,
     /** Date of the built-in NewPipeExtractor; a release published after it is newer. */
     val extractorDate: LocalDate,
