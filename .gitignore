@@ -13,3 +13,6 @@ captures/
 *.keystore
 *.p12
 *.base64.txt
+
+# Python bytecode from scripts/ (python3 -m unittest discover -s scripts)
+__pycache__/
