@@ -206,7 +206,7 @@ class VideoPipelineTest {
         }
         val done = assertIs<DownloadState.Done>(states.last())
         assertEquals(File(out, "Big Album").path, done.saved!!.location)
-        assertEquals(done.saved!!.location, done.lyrics!!.location)
+        assertEquals(done.saved.location, done.lyrics!!.location) // saved is known non-null since the line above
         assertTrue(File(File(out, "Big Album"), "Blender - Big Buck Bunny.lrc").isFile)
     }
 
