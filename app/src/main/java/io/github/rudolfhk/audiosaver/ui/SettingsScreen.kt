@@ -268,11 +268,11 @@ private fun ChangedBadge() {
 @Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun PreviewSettings() {
-    AudioSaverTheme { SettingsScreen(Settings(audioFormat = AudioFormat.OPUS, replayGain = true), "1.0 · NewPipeExtractor 65cabc2", {}, {}, {}) }
+    AudioSaverTheme { SettingsScreen(Settings(audioFormat = AudioFormat.OPUS, replayGain = true), "1.0 · NewPipeExtractor 87dea8c", {}, {}, {}) }
 }
 
 @Preview(showBackground = true, heightDp = 1500, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewSettingsDark() {
-    AudioSaverTheme(dark = true) { SettingsScreen(Settings(), "1.0 · NewPipeExtractor 65cabc2", {}, {}, {}) }
+    AudioSaverTheme(dark = true) { SettingsScreen(Settings(), "1.0 · NewPipeExtractor 87dea8c", {}, {}, {}) }
 }

@@ -122,15 +122,15 @@ mix/album/playlist page by page, throw
   directly onto this app's specific error messages.
 - **Current YouTube situation:** YouTube now gates many clients behind attestation tokens ("PO tokens", from BotGuard /
   DroidGuard) and is moving playback to its SABR protocol. In August 2026 NewPipeExtractor removed the ANDROID, IOS and
-  WEB_EMBEDDED clients from its code (PR #1529, "remove broken unused clients", in `dev` only, not in the v0.26.5
-  release) because nobody can generate tokens for them; stream URLs now come from a client that doesn't need one.
+  WEB_EMBEDDED clients from its code (PR #1529, "remove broken unused clients", released in v0.27.0) because nobody
+  can generate tokens for them; stream URLs now come from a client that doesn't need one.
   Consequences that matter here: regular public videos work without a token provider; kids-only videos and
   age-restricted videos do not (no login), and YouTube may show "confirm you're not a bot" to some IPs — the app
   reports these specifically rather than as a generic failure.
-- **Pinned version:** commit `65cabc2` on `dev` (2026-10-05) — the exact extractor the NewPipe app's own `dev` branch
-  builds against (checked 2026-10-17), so it carries the client cleanup above and is exercised daily by NewPipe's
-  users. It's served by JitPack (`com.github.TeamNewPipe:NewPipeExtractor:<commit>`), the project's official channel.
-  The v0.26.5 release is the conservative alternative; switching is a one-line change in `libs.versions.toml`.
+- **Pinned version:** commit `87dea8c`, the exact extractor the NewPipe app's own `dev` branch builds against
+  (checked 2026-12-25), so NewPipe's users exercise it daily. It's served by JitPack
+  (`com.github.TeamNewPipe:NewPipeExtractor:<commit>`), the project's official channel. Switching to a release is a
+  one-line change in `libs.versions.toml`.
 - **No PoTokenProvider:** NewPipe ships a WebView-based BotGuard runner for the WEB client. It's not needed for the
   streams this app uses, and it's a sizeable chunk of complexity, so it's left out. If YouTube starts requiring it for
   all clients, that's the first thing to add (inside `engine-newpipe`, nothing else changes).
@@ -597,7 +597,7 @@ Use content you're allowed to download, e.g. Blender's *Big Buck Bunny* (CC BY):
     "saved before", the header says "3 already saved, not ticked".
 18. **Parallel chunks.** Turn it on, download a 1080p video: noticeably faster on a fast connection; the file plays.
 19. **Update card.** With a GitHub release newer than the installed version (or a NewPipeExtractor release after
-    2026-10-05), the card appears on the next launch (at most daily); *Dismiss* hides it for that release; turning
+    2026-12-19), the card appears on the next launch (at most daily); *Dismiss* hides it for that release; turning
     the check off hides it and stops all requests to GitHub.
 20. **Look.** History: back arrow, centred title, *Clear* button → confirmation that says how many entries go and that
     files stay. Settings: changing a switch tints it and shows *Changed*; *Reset* appears and asks first. ? shows the
