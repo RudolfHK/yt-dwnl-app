@@ -85,6 +85,11 @@ configure<ApplicationExtension> {
         resources {
             excludes += setOf("META-INF/README.md", "META-INF/CHANGES", "META-INF/COPYRIGHT")
         }
+        jniLibs {
+            // Compose's only native library comes already stripped from AndroidX. Without an NDK,
+            // AGP can't try again and warns "Unable to strip" on every build. The APK is the same.
+            keepDebugSymbols += "**/libandroidx.graphics.path.so"
+        }
     }
 }
 
