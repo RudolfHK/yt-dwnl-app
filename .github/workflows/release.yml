@@ -99,7 +99,11 @@ jobs:
             echo "::error title=No release key::Missing secrets:$missing. Create them with scripts/create-release-key.sh (README: Releasing)."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          # Pasted by hand, the text can bring spaces or line breaks along. Base64 has neither.
+          if ! printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/release.p12" 2>/dev/null; then
+            echo "::error title=Release key::AUDIOSAVER_KEYSTORE_BASE64 isn't the key as text. Paste all of mediakeep-release.p12.base64.txt again."
+            exit 1
+          fi
           echo "AUDIOSAVER_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
 
       - name: Set up JDK
