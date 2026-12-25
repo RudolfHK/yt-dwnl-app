@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -53,17 +55,41 @@ import io.github.rudolfhk.audiosaver.core.link.VideoId
 import io.github.rudolfhk.audiosaver.core.link.YouTubeLinkParser
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
+import io.github.rudolfhk.audiosaver.core.update.UpdateAdvice
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
+import io.github.rudolfhk.audiosaver.update.InstallState
+import kotlinx.coroutines.launch
 
 @Composable
 fun MainScreen(
     state: MainUiState,
     actions: MainActions,
     modifier: Modifier = Modifier,
-    /** Opens the side menu (History, Advanced settings, Help, About). */
+    /** Opens the side menu (History, Advanced settings, Help, About, the theme). */
     onOpenMenu: () -> Unit = {},
+    /** Automatic updates still need Android's "Install unknown apps" (Android 12 and newer). */
+    needsInstallPermission: Boolean = false,
 ) {
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val offer = state.advice?.let { advice ->
+        // The update card at the top shows how the installation goes.
+        val installable = advice.release?.takeIf { it.apk != null && (state.install is InstallState.Idle || state.install is InstallState.Failed) }
+        UpdateOffer(
+            advice,
+            state.autoUpdates,
+            needsInstallPermission,
+            onTurnOn = actions::onTurnOnAutoUpdates,
+            onAllow = actions::onAllowInstalls,
+            onUpdateNow = installable?.let { release ->
+                {
+                    actions.onInstallUpdate(release)
+                    scope.launch { listState.animateScrollToItem(0) }
+                }
+            },
+        )
+    }
     val isCollection = state.target is Target.Collection
     val loadedListing = (state.collection as? CollectionUi.Loaded)?.listing
     // A single video can always be added: it starts now or waits in the queue. Only a running list
@@ -118,6 +144,7 @@ fun MainScreen(
                 .wrapContentWidth()
                 .widthIn(max = CONTENT_MAX_WIDTH)
                 .fillMaxWidth(),
+            state = listState,
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -204,10 +231,10 @@ fun MainScreen(
                 }
                 // A single video started before this link was pasted: keep its progress in sight.
                 if (state.batch == null && state.download.isActive) {
-                    item { StatusCard(state.download, actions, state.updateHint) }
+                    item { StatusCard(state.download, actions, offer) }
                 }
                 queueItem(state, actions)
-                collectionSection(state, actions)
+                collectionSection(state, actions, offer)
             } else {
                 if (state.trimEnabled && state.saveAudio) {
                     item {
@@ -234,7 +261,7 @@ fun MainScreen(
                     }
                 }
                 item {
-                    StatusCard(state.download, actions, state.updateHint)
+                    StatusCard(state.download, actions, offer)
                 }
                 queueItem(state, actions)
             }
@@ -345,6 +372,20 @@ private fun PreviewFailed() {
                 "https://youtu.be/aaaaaaaaaaa",
                 DownloadState.Failed(VideoId.of("aaaaaaaaaaa"), FailureReason.UNAVAILABLE, "Got error ERROR: \"Video unavailable\""),
             ),
+            NoActions,
+        )
+    }
+}
+
+@Preview(showBackground = true, heightDp = 900)
+@Composable
+private fun PreviewOldExtractor() {
+    AudioSaverTheme {
+        MainScreen(
+            previewState(
+                "https://youtu.be/aaaaaaaaaaa",
+                DownloadState.Failed(VideoId.of("aaaaaaaaaaa"), FailureReason.EXTRACTOR_BROKEN, "Could not get audio streams"),
+            ).copy(advice = UpdateAdvice(release = null, certain = true)),
             NoActions,
         )
     }

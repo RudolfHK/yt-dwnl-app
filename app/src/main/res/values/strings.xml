@@ -201,6 +201,16 @@
     <string name="update_try_again">Try again</string>
 
     <!-- Automatic updates (notifications) -->
+    <!-- Next to an error that an old extractor may cause -->
+    <string name="advice_title">An update may fix this</string>
+    <string name="advice_release">This isn\'t the latest version. Media Keep %1$s is available.</string>
+    <string name="advice_extractor">The part of the app that reads YouTube is out of date. The next version should bring a new one.</string>
+    <string name="advice_age">The part of the app that reads YouTube is from %1$s and may be out of date.</string>
+    <string name="advice_off">With automatic updates, Media Keep stays up to date by itself.</string>
+    <string name="advice_on">Automatic updates are on. New versions come on Wi-Fi while Media Keep is closed.</string>
+    <string name="advice_turn_on">Turn on automatic updates</string>
+    <string name="advice_turned_on">Automatic updates are on</string>
+    <string name="advice_update_now">Update now</string>
     <string name="update_channel">Updates</string>
     <string name="update_channel_description">An update is ready or was installed automatically</string>
     <string name="update_ready_title">Media Keep %1$s is ready</string>
@@ -258,7 +268,7 @@
     <string name="settings_parallel">Parallel chunk downloads</string>
     <string name="settings_parallel_hint">Downloads big video files over up to 3 connections at once. The progress shows how many are in use and how much faster it is. Falls back to one connection if YouTube limits it.</string>
     <string name="settings_updates">Check for updates</string>
-    <string name="settings_updates_hint">Once a day, asks GitHub (api.github.com) whether a newer app build or NewPipeExtractor release exists. Nothing about you or your downloads is sent.</string>
+    <string name="settings_updates_hint">Once a day, and after an error that an update may fix, asks GitHub (api.github.com) for a newer version of the app or NewPipeExtractor. Nothing about you or your downloads is sent.</string>
     <string name="settings_auto_install">Install updates automatically</string>
     <string name="settings_auto_install_hint">Only on Wi-Fi, while Media Keep is closed and nothing downloads. Android 12 and newer install without asking. Android 10 and 11 show a notification to tap.</string>
     <string name="settings_auto_install_needs_check">Needs Check for updates.</string>

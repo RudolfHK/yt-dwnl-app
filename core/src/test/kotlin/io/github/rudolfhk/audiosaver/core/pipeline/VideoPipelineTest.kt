@@ -345,7 +345,7 @@ class VideoPipelineTest {
 
     @Test fun `video only with no usable stream fails without downloading anything`() {
         run(engine(container = AudioContainer.WEBM_OPUS), DownloadOptions.videoOnly(VideoQuality.BEST))
-        assertEquals(FailureReason.NO_AUDIO_STREAM, assertIs<DownloadState.Failed>(states.last()).reason)
+        assertEquals(FailureReason.NO_VIDEO_STREAM, assertIs<DownloadState.Failed>(states.last()).reason, "there is audio, just none for an MP4")
         assertTrue(requested.isEmpty())
         states.clear()
         run(engine(videoStreams = emptyList()), DownloadOptions.videoOnly(VideoQuality.P720))

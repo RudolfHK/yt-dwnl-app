@@ -321,6 +321,13 @@ class NewPipeExtractionEngine(
         internal fun cleanUploader(name: String): String? =
             name.removeSuffix(" - Topic").trim().ifEmpty { null }
 
+        /**
+         * What YouTube tells a client it no longer accepts, in place of a video that is fine: "The page
+         * needs to be reloaded." and "The following content is not available on this app. Watch on the
+         * latest version of YouTube." A newer extractor fixes both.
+         */
+        private val CLIENT_TOO_OLD = listOf("page needs to be reloaded", "not available on this app", "latest version of YouTube")
+
         internal fun mapFailure(e: Exception): AudioSaveException {
             val detail = e.message?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
             val reason = when (e) {
@@ -332,10 +339,13 @@ class NewPipeExtractionEngine(
                 is ReCaptchaException -> FailureReason.RATE_LIMITED
                 is AccountTerminatedException, is ContentNotSupportedException -> FailureReason.UNAVAILABLE
                 // Generic "not available" (removed, wrong ID, ...) - must come after its subclasses above.
-                is ContentNotAvailableException -> FailureReason.UNAVAILABLE
+                is ContentNotAvailableException ->
+                    if (CLIENT_TOO_OLD.any { it in detail }) FailureReason.EXTRACTOR_BROKEN else FailureReason.UNAVAILABLE
                 is ParsingException -> FailureReason.EXTRACTOR_BROKEN
                 is ExtractionException -> FailureReason.EXTRACTOR_BROKEN
                 is IOException -> FailureReason.NETWORK
+                // The extractor tripped over an answer it didn't expect.
+                is RuntimeException -> FailureReason.EXTRACTOR_BROKEN
                 else -> FailureReason.UNKNOWN
             }
             val suffix = if (reason == FailureReason.EXTRACTOR_BROKEN) {

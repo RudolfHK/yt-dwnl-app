@@ -27,14 +27,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.rudolfhk.audiosaver.R
 import io.github.rudolfhk.audiosaver.core.download.ParallelFormat
-import io.github.rudolfhk.audiosaver.core.engine.FailureReason
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
 import io.github.rudolfhk.audiosaver.core.pipeline.VideoResult
+import io.github.rudolfhk.audiosaver.core.update.OldExtractor
 
 @OptIn(ExperimentalLayoutApi::class) // FlowRow; a no-op on Compose versions where it is stable
 @Composable
-internal fun StatusCard(state: DownloadState, actions: MainActions, updateHint: String? = null) {
+internal fun StatusCard(state: DownloadState, actions: MainActions, offer: UpdateOffer? = null) {
     val context = LocalContext.current
     val onCancel = actions::onCancel
     val onRetry = actions::onRetry
@@ -181,7 +181,6 @@ internal fun StatusCard(state: DownloadState, actions: MainActions, updateHint: 
                         state.reason,
                         state.detail,
                         color = MaterialTheme.colorScheme.onErrorContainer,
-                        extraHint = updateHint?.takeIf { state.reason == FailureReason.EXTRACTOR_BROKEN },
                         videoId = state.videoId.value,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -203,6 +202,7 @@ internal fun StatusCard(state: DownloadState, actions: MainActions, updateHint: 
 
                 DownloadState.Idle -> Unit
             }
+            if (offer != null && OldExtractor.mayCause(state)) UpdateNote(offer)
         }
     }
 }

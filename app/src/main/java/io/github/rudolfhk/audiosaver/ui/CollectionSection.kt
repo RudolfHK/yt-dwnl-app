@@ -40,15 +40,16 @@ import io.github.rudolfhk.audiosaver.core.pipeline.BatchItemState
 import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.ItemStatus
+import io.github.rudolfhk.audiosaver.core.update.OldExtractor
 
 /**
  * The mix/album/playlist part of the screen: loading -> pick songs -> batch progress -> summary.
  * While a batch exists its per-song status replaces the checkbox list.
  */
-internal fun LazyListScope.collectionSection(state: MainUiState, actions: MainActions) {
+internal fun LazyListScope.collectionSection(state: MainUiState, actions: MainActions, offer: UpdateOffer? = null) {
     val batch = state.batch
     if (batch != null) {
-        item { BatchCard(batch, actions) }
+        item { BatchCard(batch, actions, offer) }
         items(batch.items, key = { "b-" + it.entry.item.videoId.value }) { BatchRow(it) }
         return
     }
@@ -65,6 +66,7 @@ internal fun LazyListScope.collectionSection(state: MainUiState, actions: MainAc
         is CollectionUi.Failed -> item {
             ErrorCard(reason = c.reason, detail = c.detail) {
                 Button(onClick = actions::onReloadCollection) { Text(stringResource(R.string.retry)) }
+                if (offer != null && OldExtractor.mayCause(c.reason, c.detail)) UpdateNote(offer)
             }
         }
         is CollectionUi.Loaded -> {
@@ -161,7 +163,7 @@ private fun LoadMoreFooter(loaded: CollectionUi.Loaded, actions: MainActions) {
 }
 
 @Composable
-private fun BatchCard(batch: BatchState, actions: MainActions) {
+private fun BatchCard(batch: BatchState, actions: MainActions, offer: UpdateOffer?) {
     val hasFailures = batch.finished && batch.failedCount > 0
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -195,6 +197,7 @@ private fun BatchCard(batch: BatchState, actions: MainActions) {
                     }
                 }
                 TextButton(onClick = actions::onDismissBatch) { Text(stringResource(R.string.back_to_list)) }
+                if (offer != null && OldExtractor.mayCause(batch)) UpdateNote(offer)
             }
         }
     }

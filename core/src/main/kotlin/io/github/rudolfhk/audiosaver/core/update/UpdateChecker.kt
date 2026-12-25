@@ -60,13 +60,6 @@ data class UpdateStatus(val appUpdate: Release?, val newerExtractor: Release?) {
                 "If YouTube downloads break, a new app build with it will likely fix them."
         else -> null
     }
-
-    /** Appended to "YouTube changed something" errors, where an update is the real fix. */
-    fun brokenExtractorHint(): String? = when {
-        appUpdate != null -> "A newer app build (${appUpdate.tag}) is available and may fix this."
-        newerExtractor != null -> "NewPipeExtractor ${newerExtractor.tag} is out. An app build with it may fix this."
-        else -> null
-    }
 }
 
 /**
@@ -144,11 +137,14 @@ class UpdateChecker(
         const val APP_REPO = "RudolfHK/yt-dwnl-app"
         const val EXTRACTOR_REPO = "TeamNewPipe/NewPipeExtractor"
 
-        /** At most once a day; GitHub allows 60 anonymous requests an hour and we use two. */
+        /** At most once a day. GitHub allows 60 anonymous requests an hour and we use two. */
         const val INTERVAL_MS = 24L * 60 * 60 * 1000
 
-        fun isDue(lastCheckMillis: Long, nowMillis: Long): Boolean =
-            lastCheckMillis <= 0 || nowMillis - lastCheckMillis >= INTERVAL_MS || nowMillis < lastCheckMillis
+        /** After a download that a newer extractor may fix, the answer is worth asking for again sooner. */
+        const val AFTER_FAILURE_MS = 60L * 60 * 1000
+
+        fun isDue(lastCheckMillis: Long, nowMillis: Long, intervalMillis: Long = INTERVAL_MS): Boolean =
+            lastCheckMillis <= 0 || nowMillis - lastCheckMillis >= intervalMillis || nowMillis < lastCheckMillis
     }
 }
 

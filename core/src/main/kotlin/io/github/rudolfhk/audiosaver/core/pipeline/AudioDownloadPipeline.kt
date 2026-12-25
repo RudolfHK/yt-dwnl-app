@@ -418,7 +418,7 @@ class AudioDownloadPipeline(
     private fun videoStreamFor(audio: ResolvedAudio, quality: VideoQuality): Pair<VideoStreamSource?, VideoResult.Failed?> {
         if (audio.stream.container != AudioContainer.M4A) {
             return null to VideoResult.Failed(
-                FailureReason.NO_AUDIO_STREAM,
+                FailureReason.NO_VIDEO_STREAM, // the audio is there, only not in a form an MP4 can hold
                 "An MP4 needs the AAC (M4A) audio stream, and this video only offers ${audio.stream.container.extension}.",
             )
         }

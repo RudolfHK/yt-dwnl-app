@@ -46,8 +46,6 @@ internal fun FailureBody(
     detail: String,
     color: Color,
     modifier: Modifier = Modifier,
-    /** Shown in bold under the explanation, e.g. "a newer app version is available". */
-    extraHint: String? = null,
     showTitle: Boolean = true,
     /** Goes into the copied bug report. */
     videoId: String? = null,
@@ -65,7 +63,6 @@ internal fun FailureBody(
             style = MaterialTheme.typography.bodyMedium,
             color = color,
         )
-        extraHint?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = color) }
         TechnicalDetails(reason, detail, color, videoId)
     }
 }

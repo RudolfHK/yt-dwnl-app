@@ -17,7 +17,9 @@ import io.github.rudolfhk.audiosaver.core.pipeline.DownloadOptions
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.WorkQueue
 import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
+import io.github.rudolfhk.audiosaver.core.update.OldExtractor
 import io.github.rudolfhk.audiosaver.core.update.Release
+import io.github.rudolfhk.audiosaver.core.update.UpdateAdvice
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import io.github.rudolfhk.audiosaver.download.DownloadController
@@ -33,9 +35,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class MainViewModel(
     private val controller: DownloadController,
@@ -137,17 +142,36 @@ class MainViewModel(
         status?.takeIf { s.updateCheck && it.anything && UpdateManager.keyOf(it) != dismissed }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** The hint for EXTRACTOR_BROKEN errors - shown even if the card was dismissed. */
-    private val updateHint: StateFlow<String?> = combine(updates.status, advanced.settings) { status, s ->
-        status?.takeIf { s.updateCheck }?.brokenExtractorHint()
+    /** Set while this build's extractor is out of date. Shown next to errors it may cause, also when the card was dismissed. */
+    private val advice: StateFlow<UpdateAdvice?> = combine(updates.status, advanced.settings) { status, s ->
+        OldExtractor.advice(status.takeIf { s.updateCheck }, updates.build, LocalDate.now())
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The error on screen (a download, a list or loading one) looks like YouTube changed something. */
+    private val extractorTrouble = combine(controller.state, controller.batch, list.state) { download, batch, collection ->
+        OldExtractor.mayCause(download) || batch?.let(OldExtractor::mayCause) == true ||
+            collection is CollectionUi.Failed && OldExtractor.mayCause(collection.reason, collection.detail)
+    }.distinctUntilChanged()
+
+    init {
+        // Such an error is the moment to know whether there is a fix, not only once a day.
+        viewModelScope.launch {
+            extractorTrouble.filter { it }.collect { updates.checkIfDue(advanced.current.updateCheck, afterFailure = true) }
+        }
+    }
+
+    /** From the advice next to an error. The daily check is part of it: without it nothing is found. */
+    fun turnOnAutoUpdates() = changeSettings { it.copy(updateCheck = true, autoInstall = true) }
 
     fun dismissUpdate(status: UpdateStatus) {
         updater.cancel()
         updates.dismiss(status)
     }
 
-    fun installUpdate(release: Release) = updater.start(release)
+    fun installUpdate(release: Release) {
+        updates.showAgain()
+        updater.start(release)
+    }
 
     fun cancelInstall() = updater.cancel()
 
@@ -239,8 +263,8 @@ class MainViewModel(
     private val linkPart = combine(_input, parsed, target, _justThisSong, ::LinkPart)
     private val choicePart = combine(formats.audio, formats.video, formats.quality, advanced.settings, ::ChoicePart)
     private val extrasPart = combine(_trimStart, _trimEnd, alreadySaved, savedByVideo, ::ExtrasPart)
-    private data class UpdatePart(val status: UpdateStatus?, val hint: String?, val install: InstallState)
-    private val updatePart = combine(update, updateHint, updater.state, ::UpdatePart)
+    private data class UpdatePart(val status: UpdateStatus?, val advice: UpdateAdvice?, val install: InstallState)
+    private val updatePart = combine(update, advice, updater.state, ::UpdatePart)
     private val workPart = combine(controller.state, list.state, controller.batch, queued, ::WorkPart)
 
     /** Everything the main screen shows, in one value. */
@@ -276,7 +300,8 @@ class MainViewModel(
         trimEnd = extras.trimEnd,
         update = upd.status,
         updateSummary = upd.status?.summary(updates.build),
-        updateHint = upd.hint,
+        advice = upd.advice,
+        autoUpdates = choice.settings.installsAutomatically,
         install = upd.install,
         appVersion = updates.build.appVersion,
         savedByVideo = extras.savedByVideo,

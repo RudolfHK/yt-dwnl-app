@@ -26,7 +26,8 @@
 - **History.** Every download, searchable, to play, retry or delete. When something fails, it says why and what to do.
 - **Extras in *Advanced settings*.** Cut the start and end, trim silence, add loudness tags (ReplayGain), edit tags before
   saving, subtitles (`.srt`) next to videos and synced lyrics (`.lrc`) next to songs.
-- **Updates from within the app.** Android 12 and newer can install them on their own (off by default).
+- **Updates from within the app.** Android 12 and newer can install them on their own (off by default). When a download
+  fails because the app is out of date, it offers to turn that on.
 - **Light or dark,** or like the phone. The switch is in the side menu.
 
 No account, no ads, no tracking and no storage permission. Media Keep only talks to YouTube and, for updates, to GitHub.

@@ -38,7 +38,14 @@ class NewPipeExtractionEngineTest {
             ContentNotAvailableException("Got error ERROR: \"Video unavailable\"") to FailureReason.UNAVAILABLE,
             ParsingException("Could not get audio streams") to FailureReason.EXTRACTOR_BROKEN,
             SocketTimeoutException("timeout") to FailureReason.NETWORK,
-            IllegalStateException("boom") to FailureReason.UNKNOWN,
+            // YouTube refusing an old client isn't a missing video.
+            ContentNotAvailableException("Got error UNPLAYABLE: \"The page needs to be reloaded.\"") to FailureReason.EXTRACTOR_BROKEN,
+            ContentNotAvailableException("Got error ERROR: \"The following content is not available on this app. Watch on the latest version of YouTube.\"") to
+                FailureReason.EXTRACTOR_BROKEN,
+            // The extractor stumbled over something new in YouTube's answer.
+            IllegalStateException("boom") to FailureReason.EXTRACTOR_BROKEN,
+            NullPointerException("null cannot be cast") to FailureReason.EXTRACTOR_BROKEN,
+            Exception("neither extractor nor network") to FailureReason.UNKNOWN,
         )
         for ((exception, expected) in cases) {
             val mapped = NewPipeExtractionEngine.mapFailure(exception)

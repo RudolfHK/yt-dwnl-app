@@ -18,7 +18,7 @@ push, the device tests on Android 10 and 15.
 | Downloads | A local web server: ranges, dropped connections, rate limits, cancelling, parallel connections, a full disk |
 | MP4, Opus, MP3, loudness | `ffmpeg` and `ffprobe`: files play, tags are readable, the audio is sample for sample the same |
 | Queue, playlists, history, failure texts, updates | The logic alone, including broken files and several threads at once |
-| On the device | What only Android can tell: decoding, saving through MediaStore and reading back like another app, places for subtitles, deleting, settings, the theme switch, the update job and installer |
+| On the device | What only Android can tell: decoding, saving through MediaStore and reading back like another app, places for subtitles, deleting, settings, the theme switch, the offer to update, the update job and installer |
 
 **Real YouTube:** `LIVE_YOUTUBE=1 ./gradlew :engine-newpipe:test --tests '*Live*'`, best from a home network. YouTube
 often asks servers to confirm they're not a bot. That counts as "no verdict", not as a failure. `daily.yml` runs these

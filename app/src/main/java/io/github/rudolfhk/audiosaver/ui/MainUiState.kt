@@ -11,6 +11,7 @@ import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
 import io.github.rudolfhk.audiosaver.core.update.Release
+import io.github.rudolfhk.audiosaver.core.update.UpdateAdvice
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
 import io.github.rudolfhk.audiosaver.core.video.VideoQuality
 import io.github.rudolfhk.audiosaver.update.InstallState
@@ -55,8 +56,10 @@ data class MainUiState(
     /** Newer app/extractor found by the update check; null = nothing (or dismissed). */
     val update: UpdateStatus? = null,
     val updateSummary: String? = null,
-    /** Added to "YouTube changed something" errors when an update exists. */
-    val updateHint: String? = null,
+    /** This build's extractor is out of date: shown next to errors it may cause. */
+    val advice: UpdateAdvice? = null,
+    /** "Install updates automatically" is on. */
+    val autoUpdates: Boolean = false,
     /** "Download and install" of [update]'s app release. */
     val install: InstallState = InstallState.Idle,
     /** This build's version name, for the About dialog. */
@@ -101,6 +104,7 @@ interface MainActions {
     fun onInstallUpdate(release: Release) = Unit
     fun onCancelInstall() = Unit
     fun onAllowInstalls() = Unit
+    fun onTurnOnAutoUpdates() = Unit
     fun onRemoveFromQueue(videoId: VideoId) = Unit
     fun onClearQueue() = Unit
 }

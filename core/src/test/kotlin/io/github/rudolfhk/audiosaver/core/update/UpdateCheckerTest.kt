@@ -77,7 +77,6 @@ class UpdateCheckerTest {
         val status = check()
         assertFalse(status.anything)
         assertNull(status.summary(build))
-        assertNull(status.brokenExtractorHint())
         assertEquals(setOf(appPath, extractorPath), paths.toSet(), "only the two release endpoints")
     }
 
@@ -87,7 +86,6 @@ class UpdateCheckerTest {
         assertNull(status.appUpdate, "no app releases yet (404) is not an error")
         assertEquals("v0.27.0", status.newerExtractor?.tag)
         assertTrue(status.summary(build)!!.contains("65cabc2"))
-        assertTrue(status.brokenExtractorHint()!!.contains("v0.27.0"))
     }
 
     @Test fun `a release on the pinned day itself is not newer`() {
@@ -95,13 +93,12 @@ class UpdateCheckerTest {
         assertNull(check().newerExtractor)
     }
 
-    @Test fun `newer app build wins the hint`() {
+    @Test fun `newer app and extractor at once`() {
         responses[appPath] = release("v1.1", "2026-11-12T08:00:00Z")
         responses[extractorPath] = release("v0.27.0", "2026-11-10T08:00:00Z")
         val status = check()
         assertEquals("v1.1", status.appUpdate?.tag)
-        assertTrue(status.brokenExtractorHint()!!.contains("v1.1"))
-        assertNotNull(status.summary(build))
+        assertTrue(status.summary(build)!!.startsWith("Version v1.1 of the app is available."))
     }
 
     @Test fun `prereleases are ignored`() {
@@ -130,5 +127,12 @@ class UpdateCheckerTest {
         assertFalse(UpdateChecker.isDue(10 * day, 10 * day + day - 1))
         assertTrue(UpdateChecker.isDue(10 * day, 11 * day))
         assertTrue(UpdateChecker.isDue(10 * day, 9 * day), "clock moved back")
+    }
+
+    @Test fun `sooner after a failed download, but not every time`() {
+        val hour = UpdateChecker.AFTER_FAILURE_MS
+        assertFalse(UpdateChecker.isDue(10 * hour, 11 * hour - 1, hour))
+        assertTrue(UpdateChecker.isDue(10 * hour, 11 * hour, hour))
+        assertFalse(UpdateChecker.isDue(10 * hour, 11 * hour), "the daily check isn't affected")
     }
 }

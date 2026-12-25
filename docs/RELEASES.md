@@ -41,6 +41,11 @@ Once a day the app asks GitHub for the latest release. A newer one appears as a 
 file against GitHub's SHA-256, then the app ID, version and signature, before Android asks to install it. Debug builds
 have another key, so they have to be uninstalled once.
 
+When a download, a list or a video fails the way it does after a change at YouTube, the app asks GitHub right away, at
+most once an hour. If there is a newer version of the app or of NewPipeExtractor, a box next to the error offers automatic
+updates and *Update now*. Without an answer from GitHub, or with *Check for updates* off, the box appears once the built-in
+extractor is older than 60 days. The rules are in `OldExtractor`.
+
 With *Install updates automatically* (off by default), a background job does this by itself, on Wi-Fi and only while the
 app is closed and nothing downloads. Android 12 and newer install without asking, once "Install unknown apps" is allowed
 for Media Keep. Android 10 and 11 show a notification to tap. Each release is tried once.

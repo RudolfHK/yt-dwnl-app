@@ -115,6 +115,10 @@ class MainActivity : ThemedActivity() {
                 Toast.makeText(this@MainActivity, R.string.update_allow_missing, Toast.LENGTH_LONG).show()
             }
         }
+        override fun onTurnOnAutoUpdates() {
+            viewModel.turnOnAutoUpdates()
+            Toast.makeText(this@MainActivity, R.string.advice_turned_on, Toast.LENGTH_SHORT).show()
+        }
         override fun onRemoveFromQueue(videoId: VideoId) {
             viewModel.removeFromQueue(videoId)
         }
@@ -303,7 +307,7 @@ class MainActivity : ThemedActivity() {
                             }
                             twoPane -> Row(Modifier.fillMaxSize()) {
                                 // Tablets / unfolded phones: the history stays visible next to the downloader.
-                                MainScreen(mainState, actions, modifier = Modifier.weight(1f), onOpenMenu = openMenu)
+                                MainScreen(mainState, actions, Modifier.weight(1f), openMenu, needsInstallPermission)
                                 VerticalDivider()
                                 HistoryScreen(history, historyActions, showBack = false, modifier = Modifier.weight(1f))
                             }
@@ -320,7 +324,7 @@ class MainActivity : ThemedActivity() {
                                     },
                                 )
                             }
-                            else -> MainScreen(mainState, actions, onOpenMenu = openMenu)
+                            else -> MainScreen(mainState, actions, onOpenMenu = openMenu, needsInstallPermission = needsInstallPermission)
                         }
                     }
                 }
