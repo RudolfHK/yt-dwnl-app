@@ -165,7 +165,7 @@ class BatchDownloader(
                     ?: ItemStatus.Failed(FailureReason.UNKNOWN, "Finished without saving a file")
             } else {
                 val videoProblem = (video as? VideoResult.Failed)?.let { "Video failed: ${it.reason.userTitle}. ${it.detail}" }
-                val warning = listOfNotNull(state.taggingWarning, (video as? VideoResult.Saved)?.warning, videoProblem)
+                val warning = listOfNotNull(state.taggingWarning, videoProblem)
                     .joinToString("\n").ifEmpty { null }
                 ItemStatus.Saved(main, warning, video, state.sideFiles)
             }

@@ -79,18 +79,35 @@ class HttpAudioDownloader(
 
     private suspend fun downloadSequential(source: RemoteFile, target: File, listener: DownloadProgressListener): Long =
         withContext(Dispatchers.IO) {
-            target.outputStream().buffered(BUFFER_SIZE).use { out ->
+            val out = storing { target.outputStream() }.buffered(BUFFER_SIZE)
+            val written = try {
                 val known = source.contentLength?.takeIf { it > 0 }
                 val variants = Variants(source)
-                val written = if (known != null) {
+                val received = if (known != null) {
                     downloadRanged(source, variants, known, out, listener)
                 } else {
                     downloadWhole(source, variants, out, listener)
                 }
-                out.flush()
-                written
+                storing { out.flush() }
+                received
+            } catch (e: Throwable) {
+                runCatching { out.close() }
+                throw e
             }
+            storing { out.close() }
+            written
         }
+
+    /**
+     * Runs a write to the phone's storage. A failure (a full disk above all) is reported as
+     * [FailureReason.STORAGE]: as a plain IOException it would count as a dropped connection, be
+     * retried, and tell the user to check the Wi-Fi.
+     */
+    private inline fun <T> storing(write: () -> T): T = try {
+        write()
+    } catch (e: IOException) {
+        throw AudioSaveException(FailureReason.STORAGE, "Couldn't write the download: ${e.message ?: e::class.java.simpleName}", e)
+    }
 
     /** Small downloads such as thumbnails: the whole body, at most [maxBytes]. */
     suspend fun fetchBytes(url: String, maxBytes: Int = 8 * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
@@ -229,8 +246,9 @@ class HttpAudioDownloader(
 
     /**
      * Chunks are handed out from a queue to [lanes] workers, each writing straight to its offset in
-     * the file. Lane 0 never stops while chunks remain; the others stop picking up new chunks once
-     * the host has rate-limited the download, so it carries on with one connection.
+     * the file. Lane 0 never stops while chunks remain. The others stop picking up new chunks once
+     * the host has rate-limited the download, so it carries on with one connection. All lanes may
+     * hear the 429 at once: the others hand their chunk back, lane 0 waits for them and asks again.
      */
     private inner class ParallelDownload(
         private val source: RemoteFile,
@@ -243,6 +261,9 @@ class HttpAudioDownloader(
         private val queue = java.util.concurrent.ConcurrentLinkedQueue<LongRange>()
         private val received = java.util.concurrent.atomic.AtomicLong()
         private val activeLanes = java.util.concurrent.atomic.AtomicInteger(lanes)
+
+        /** Lanes besides lane 0 that are still at work. */
+        private val helpers = java.util.concurrent.atomic.AtomicInteger()
         private val progressLock = Any()
 
         // Single-connection baseline: the first chunk (fetched alone), from a quarter of the way
@@ -258,8 +279,8 @@ class HttpAudioDownloader(
                 queue += from..end
                 from = end + 1
             }
-            java.io.RandomAccessFile(target, "rw").use { file ->
-                file.setLength(0)
+            storing { java.io.RandomAccessFile(target, "rw") }.use { file ->
+                storing { file.setLength(0) }
                 val channel = file.channel
                 report()
                 val first = queue.poll()!!
@@ -268,19 +289,24 @@ class HttpAudioDownloader(
                 connections(ConnectionReport(lanes, lanes, singleBytesPerSecond))
                 val parallelFromNanos = System.nanoTime()
                 val parallelFromBytes = received.get()
+                helpers.set(lanes - 1)
                 kotlinx.coroutines.coroutineScope {
                     repeat(lanes) { lane ->
                         launch {
-                            while (lane < activeLanes.get()) {
-                                val range = queue.poll() ?: break
-                                fetch(channel, range, lane, firstChunk = false)
+                            try {
+                                while (lane < activeLanes.get()) {
+                                    val range = queue.poll() ?: break
+                                    fetch(channel, range, lane, firstChunk = false)
+                                }
+                            } finally {
+                                if (lane > 0) helpers.decrementAndGet()
                             }
                         }
                     }
                 }
                 // Chunks handed back by lanes that stopped after a 429.
                 while (true) fetch(channel, queue.poll() ?: break, lane = 0, firstChunk = false)
-                channel.force(false)
+                storing { channel.force(false) }
                 val span = System.nanoTime() - parallelFromNanos
                 val parallelBps = if (span > 0) ((received.get() - parallelFromBytes) * 1e9 / span).toLong() else null
                 val limited = activeLanes.get() < lanes
@@ -314,6 +340,7 @@ class HttpAudioDownloader(
         private suspend fun fetch(channel: java.nio.channels.FileChannel, range: LongRange, lane: Int, firstChunk: Boolean) {
             var pos = range.first
             var failuresInARow = 0
+            var refusalsInARow = 0
             while (pos <= range.last) {
                 val variant = variants.current
                 val from = pos
@@ -327,7 +354,7 @@ class HttpAudioDownloader(
                                     throw VariantRejected(AudioSaveException(FailureReason.DOWNLOAD_FAILED, "Stream host ignored the range parameter"))
                                 }
                             code == 200 -> throw RangesNotHonoured()
-                            code == 429 && activeLanes.get() > 1 -> throw TooManyConnections()
+                            code == 429 -> throw TooManyConnections()
                             code in REJECTED -> throw VariantRejected(httpFailure(code))
                             else -> throw httpFailure(code)
                         }
@@ -343,6 +370,7 @@ class HttpAudioDownloader(
                     }
                     if (pos == from) throw IOException("Empty response for bytes $from-${range.last}")
                     failuresInARow = 0
+                    refusalsInARow = 0
                 } catch (e: RangesNotHonoured) {
                     if (firstChunk) throw e
                     throw AudioSaveException(FailureReason.DOWNLOAD_FAILED, "Server stopped honouring Range requests")
@@ -350,7 +378,12 @@ class HttpAudioDownloader(
                     if (activeLanes.getAndSet(1) > 1) {
                         connections(ConnectionReport(lanes, 1, singleBytesPerSecond, note = ConnectionReport.Note.RATE_LIMITED))
                     }
-                    delay(RETRY_DELAY_MS)
+                    if (lane == 0) {
+                        if (++refusalsInARow >= maxAttemptsPerChunk) throw httpFailure(429)
+                        // The others may still be receiving their last chunk: only alone is it one connection.
+                        while (helpers.get() > 0) delay(HELPER_POLL_MS)
+                        delay(RETRY_DELAY_MS * refusalsInARow)
+                    }
                 } catch (e: VariantRejected) {
                     if (!variants.next(variant)) throw refusedByAll(e.failure, variants)
                 } catch (e: IOException) {
@@ -401,7 +434,7 @@ class HttpAudioDownloader(
             currentCoroutineContext().ensureActive()
             val n = body.stream.read(buffer, 0, minOf(buffer.size.toLong(), limit - copied).toInt())
             if (n < 0) break
-            out.write(buffer, 0, n)
+            storing { out.write(buffer, 0, n) }
             copied += n
             onProgress(copied)
         }
@@ -452,5 +485,8 @@ class HttpAudioDownloader(
         /** A baseline needs at least this much time to mean anything. */
         private const val MIN_BASELINE_NANOS = 20_000_000L
         private const val RETRY_DELAY_MS = 750L
+
+        /** How often lane 0 looks whether the other connections are done. */
+        private const val HELPER_POLL_MS = 100L
     }
 }

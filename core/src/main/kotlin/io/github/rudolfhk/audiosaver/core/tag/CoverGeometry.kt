@@ -15,11 +15,6 @@ object CoverGeometry {
     fun byPreference(thumbnails: List<Thumbnail>): List<Thumbnail> =
         thumbnails.distinctBy { it.url }.sortedByDescending { it.width.toLong() * it.height }
 
-    /**
-     * Centre square of the picture area. YouTube's smaller thumbnails are 4:3 with black bars above
-     * and below a 16:9 picture; [isDarkRow] lets those bars be skipped so they don't end up in the
-     * cover. ("Topic" uploads put the album art in the middle, so the centre square *is* the cover.)
-     */
     /** The picture without letterbox bars - the video's own shape (16:9), for the MP4's cover. */
     fun pictureArea(width: Int, height: Int, isDarkRow: (y: Int) -> Boolean): Area {
         var top = 0

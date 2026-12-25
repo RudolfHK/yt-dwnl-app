@@ -69,7 +69,7 @@ class HistoryTest {
     @Test fun `video only saved`() {
         val options = DownloadOptions.videoOnly(VideoQuality.BEST)
         progress(options)
-        val entry = recorder.onSingleState(id, options, DownloadState.Done(id, null, null, VideoResult.Saved(videoFile, 1920, 1080, 30, null)))!!
+        val entry = recorder.onSingleState(id, options, DownloadState.Done(id, null, null, VideoResult.Saved(videoFile, 1920, 1080, 30)))!!
         assertEquals(HistoryStatus.SAVED, entry.status)
         assertNull(entry.audio)
         assertEquals("1080p", entry.video?.saved?.quality)
@@ -107,7 +107,7 @@ class HistoryTest {
         val entries = recorder.onBatchState(
             7,
             batch(
-                ItemStatus.Saved(audioFile, null, VideoResult.Saved(video, 1280, 720, 30, null)),
+                ItemStatus.Saved(audioFile, null, VideoResult.Saved(video, 1280, 720, 30)),
                 ItemStatus.Saved(audioFile, "Video failed: ...", VideoResult.Failed(FailureReason.NETWORK, "timeout")),
                 ItemStatus.Failed(FailureReason.UNAVAILABLE, "gone"),
                 finished = true,
@@ -117,7 +117,7 @@ class HistoryTest {
         assertEquals(listOf(HistoryStatus.SAVED, HistoryStatus.PARTIAL, HistoryStatus.FAILED), entries.map { it.status })
         assertEquals("720p", entries[0].video?.saved?.quality)
         assertEquals(DownloadOptions.videoOnly(VideoQuality.P720), entries[1].retryOptions(), "partial: only the video again")
-        val videoOnly = recorder.onBatchState(8, batch(ItemStatus.Saved(video, null, VideoResult.Saved(video, 1280, 720, 30, null)), options = DownloadOptions.videoOnly(VideoQuality.P720)))
+        val videoOnly = recorder.onBatchState(8, batch(ItemStatus.Saved(video, null, VideoResult.Saved(video, 1280, 720, 30)), options = DownloadOptions.videoOnly(VideoQuality.P720)))
         assertNull(videoOnly.single().audio)
         assertEquals("Blender - Big Buck Bunny.mp4", videoOnly.single().video?.saved?.name)
     }
@@ -128,7 +128,7 @@ class HistoryTest {
         val both = DownloadOptions(video = VideoQuality.P720)
         val single = recorder.onSingleState(
             id, both,
-            DownloadState.Done(id, audioFile, null, VideoResult.Saved(videoFile, 1280, 720, 30, null, subtitles = srt), lyrics = lrc),
+            DownloadState.Done(id, audioFile, null, VideoResult.Saved(videoFile, 1280, 720, 30, subtitles = srt), lyrics = lrc),
         )!!
         assertEquals(listOf("Blender - Big Buck Bunny.m4a", "Blender - Big Buck Bunny.mp4"), single.savedFiles.map { it.name }, "play and summary: the main files")
         assertEquals(
@@ -186,6 +186,27 @@ class HistoryTest {
         val reloaded = HistoryLog(file).apply { load(); add(entry(3)) }
         assertEquals(listOf("Song 3", "Song 1"), reloaded.entries.value.map { it.title })
         assertEquals(listOf("Song 3", "Song 1"), HistoryLog(file).apply { load() }.entries.value.map { it.title })
+    }
+
+    @Test fun `a half-written last line doesn't take the next entry with it`() = runBlocking {
+        val file = File(tmp.root, "history.jsonl")
+        HistoryLog(file).apply { load(); add(entry(1)) }
+        // The process was killed, or the disk ran full, in the middle of a line: no line break follows.
+        file.appendText("{\"timeMillis\":2,\"videoId\":\"x\",\"tit")
+        HistoryLog(file).apply { load(); add(entry(3)) }
+        assertEquals(listOf("Song 3", "Song 1"), HistoryLog(file).apply { load() }.entries.value.map { it.title })
+    }
+
+    @Test fun `a history that can't be written costs the entry, never the app`() = runBlocking {
+        // The path leads through a regular file, so every write fails, as it does on a full disk.
+        val log = HistoryLog(File(tmp.newFile("not-a-folder"), "history.jsonl"), maxEntries = 10)
+        log.load()
+        repeat(15) { log.add(entry(it)) } // past the size where the file is compacted
+        assertEquals("Song 14", log.entries.value.first().title, "shown until the app is closed")
+        assertTrue(log.remove(log.entries.value.first()))
+        assertEquals("Song 13", log.entries.value.first().title)
+        log.clear()
+        assertTrue(log.entries.value.isEmpty())
     }
 
     @Test fun `old entries beyond the cap are dropped and the file is compacted`() = runBlocking {

@@ -19,9 +19,11 @@ import mockwebserver3.SocketEffect
 import okhttp3.OkHttpClient
 import okio.Buffer
 import org.junit.After
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -206,6 +208,22 @@ class HttpAudioDownloaderTest {
         }
     }
 
+    @Test fun `a full disk is a storage problem, not a network one`() {
+        // /dev/full (Linux) refuses every write with "No space left on device".
+        val full = File("/dev/full")
+        assumeTrue("needs /dev/full", full.exists())
+        serve()
+        for (connections in listOf(1, 3)) {
+            val e = assertFailsWith<AudioSaveException> {
+                runBlocking { downloader.download(source(payload.size.toLong()), full, connections) { _, _ -> } }
+            }
+            assertEquals(FailureReason.STORAGE, e.reason, "$connections connection(s): ${e.detail}")
+        }
+        val e = assertFailsWith<AudioSaveException> { runBlocking { downloader.download(source(null), full) { _, _ -> } } }
+        assertEquals(FailureReason.STORAGE, e.reason, "unknown size: ${e.detail}")
+        assertTrue("No space left" in e.detail, e.detail)
+    }
+
     // ---------------------------------------------------------------- request variants
 
     private val playerStyle = RequestVariant(
@@ -377,6 +395,32 @@ class HttpAudioDownloaderTest {
         val tail = ranges.takeLast(4)
         assertEquals(tail.size, tail.toSet().size, "no chunk fetched twice at the end: $ranges")
         assertTrue(concurrencyAfter429.get() <= 3)
+    }
+
+    @Test fun `a host that allows one connection refuses every extra one, and the download still finishes`() {
+        // All three connections hear 429, one after another. None of them may fail the download.
+        serveSlowly { n, _ ->
+            if (inFlight.get() > 1) {
+                Thread.sleep(n * 100L)
+                MockResponse.Builder().code(429).build()
+            } else {
+                null
+            }
+        }
+        assertContentEquals(payload, downloadParallel())
+        assertTrue(maxInFlight.get() > 1)
+        assertEquals(1, reports.count { it.note == ConnectionReport.Note.RATE_LIMITED && it.parallelBytesPerSecond == null }, "one switch: $reports")
+        assertEquals(ConnectionReport.Note.RATE_LIMITED, reports.last().note)
+    }
+
+    @Test fun `a host that is busy for a moment after the 429 gets time to recover`() {
+        val limitedUntil = java.util.concurrent.atomic.AtomicLong()
+        serveSlowly { n, _ ->
+            if (n == 2) limitedUntil.set(System.nanoTime() + 1_000_000_000L)
+            if (n > 0 && System.nanoTime() < limitedUntil.get()) MockResponse.Builder().code(429).build() else null
+        }
+        assertContentEquals(payload, downloadParallel())
+        assertEquals(ConnectionReport.Note.RATE_LIMITED, reports.last().note)
     }
 
     @Test fun `http 429 with one connection left is still a rate-limit failure`() {

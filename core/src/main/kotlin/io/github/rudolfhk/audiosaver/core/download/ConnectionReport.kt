@@ -65,7 +65,8 @@ object ParallelFormat {
         ConnectionReport.Note.RATE_LIMITED -> "Parallel download: YouTube allowed only one connection, so the rest came over one."
         null -> {
             val speed = report.parallelBytesPerSecond?.let { " at " + TransferFormat.speed(it) } ?: ""
-            "Downloaded over ${report.connections} connections$speed · " + gain(report.speedup())
+            // Too quick to compare with one connection: then only the speed.
+            listOfNotNull("Downloaded over ${report.connections} connections$speed", report.speedup()?.let(::gain)).joinToString(" · ")
         }
     }
 

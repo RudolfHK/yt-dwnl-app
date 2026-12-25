@@ -150,9 +150,6 @@ internal fun StatusCard(state: DownloadState, actions: MainActions, updateHint: 
                                 stringResource(R.string.saved_location, video.saved.location, formatBytes(video.saved.sizeBytes)),
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            video.warning?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-                            }
                             video.connections?.let {
                                 Text(ParallelFormat.result(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                             }

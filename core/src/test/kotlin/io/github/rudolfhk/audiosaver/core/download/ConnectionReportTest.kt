@@ -39,8 +39,9 @@ class ConnectionReportTest {
             ParallelFormat.result(ConnectionReport(3, 1, note = ConnectionReport.Note.TOO_SMALL)),
         )
         assertEquals(
-            "Downloaded over 2 connections at 900 kB/s · measuring the gain…",
+            "Downloaded over 2 connections at 900 kB/s",
             ParallelFormat.result(ConnectionReport(2, 2, null, 900_000)),
+            "the download is over: nothing is being measured any more",
         )
     }
 }

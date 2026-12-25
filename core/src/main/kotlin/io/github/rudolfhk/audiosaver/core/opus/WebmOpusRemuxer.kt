@@ -5,6 +5,7 @@ import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -22,48 +23,72 @@ class OpusRemuxException(message: String) : IOException(message)
  * timestamps), the encoder delay comes over as the header's pre-skip and WebM's DiscardPadding as
  * end trimming, so the decoded audio is sample-identical to the original. An optional [TimeRange]
  * cuts at packet boundaries (≤ 20 ms) with 80 ms of decoder pre-roll, as RFC 7845 recommends.
+ *
+ * The audio stays on disk: only the place, size and length of each packet are in memory (16 bytes
+ * a packet). A two-hour set is over 100 MB, more than many phones give an app.
  */
 object WebmOpusRemuxer {
 
     private const val SAMPLE_RATE = 48_000L
     private const val PRE_ROLL = 3_840L // 80 ms
     private const val MAX_PRE_SKIP = 65_535L
+    private const val MAX_HEADER_BYTES = 64L * 1024 * 1024
+    private const val MAX_PACKET_BYTES = 64L * 1024 * 1024
 
-    fun remux(input: File, output: File, metadata: TrackMetadata?, range: TimeRange = TimeRange.ALL) {
-        val webm = RandomAccessFile(input, "r").use { WebmReader(it).read() }
-        if (webm.packets.isEmpty()) throw OpusRemuxException("The Opus stream contains no audio")
+    fun remux(input: File, output: File, metadata: TrackMetadata?, range: TimeRange = TimeRange.ALL) =
+        RandomAccessFile(input, "r").use { raf -> remux(BufferedFile(raf), output, metadata, range) }
+
+    private fun remux(input: BufferedFile, output: File, metadata: TrackMetadata?, range: TimeRange) {
+        val webm = WebmReader(input).read()
+        val packets = webm.packets
+        if (packets.count == 0) throw OpusRemuxException("The Opus stream contains no audio")
         val head = webm.opusHead.copyOf()
         if (head.size < 19 || String(head, 0, 8, Charsets.ISO_8859_1) != "OpusHead") throw OpusRemuxException("Missing OpusHead")
         val preSkip = (ByteBuffer.wrap(head, 10, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF).toLong()
 
-        val durations = webm.packets.map { packetSamples(it.data) }
-        val starts = LongArray(durations.size) // playback position of each packet start, pre-skip removed
-        var cumulative = -preSkip
-        durations.forEachIndexed { i, d -> starts[i] = cumulative; cumulative += d }
-        val totalPlayable = cumulative - webm.endPaddingSamples
-
+        val totalPlayable = packets.totalSamples - preSkip - webm.endPaddingSamples
         val startSample = range.startMs * SAMPLE_RATE / 1000
         val endSample = (range.endMs?.let { it * SAMPLE_RATE / 1000 } ?: totalPlayable).coerceAtMost(totalPlayable)
         if (endSample <= startSample) throw OpusRemuxException("Nothing left after trimming")
-        val first = if (startSample <= 0) 0 else durations.indices.first { starts[it] + durations[it] > startSample - PRE_ROLL }
-        val last = durations.indices.last { starts[it] < endSample }
-        val newPreSkip = (startSample - starts[first]).coerceIn(0, MAX_PRE_SKIP)
-        ByteBuffer.wrap(head, 10, 2).order(ByteOrder.LITTLE_ENDIAN).putShort(newPreSkip.toShort())
 
-        val keptTotal = (first..last).sumOf { durations[it] }
-        val finalGranule = minOf(keptTotal, newPreSkip + (endSample - maxOf(startSample, starts[first] + newPreSkip)))
+        // The packets to keep. [position]: where a packet starts in playback, the pre-skip removed.
+        var position = -preSkip
+        var first = -1
+        var firstPosition = 0L
+        var last = -1
+        var keptTotal = 0L
+        for (i in 0 until packets.count) {
+            val duration = packets.samples(i)
+            if (first < 0 && (startSample <= 0 || position + duration > startSample - PRE_ROLL)) {
+                first = i
+                firstPosition = position
+            }
+            if (first >= 0 && position < endSample) {
+                last = i
+                keptTotal += duration
+            }
+            position += duration
+        }
+        val newPreSkip = (startSample - firstPosition).coerceIn(0, MAX_PRE_SKIP)
+        ByteBuffer.wrap(head, 10, 2).order(ByteOrder.LITTLE_ENDIAN).putShort(newPreSkip.toShort())
+        val finalGranule = minOf(keptTotal, newPreSkip + (endSample - maxOf(startSample, firstPosition + newPreSkip)))
 
         BufferedOutputStream(output.outputStream(), 256 * 1024).use { out ->
             val ogg = OggWriter(out, serial = (System.nanoTime() and 0x7FFFFFFF).toInt())
-            ogg.packet(head, granule = 0, bos = true)
+            ogg.packet(head, head.size, granule = 0, bos = true)
             ogg.flush()
-            ogg.packet(opusTags(metadata), granule = 0)
+            val tags = opusTags(metadata)
+            ogg.packet(tags, tags.size, granule = 0)
             ogg.flush()
+            val packet = ByteArray(packets.largest)
             var granule = 0L
             for (i in first..last) {
-                granule += durations[i]
+                // Cancelling interrupts the thread: hours of audio must stop then, not at their end.
+                if (Thread.interrupted()) throw InterruptedIOException("Cancelled")
+                granule += packets.samples(i)
                 val isLast = i == last
-                ogg.packet(webm.packets[i].data, granule = if (isLast) finalGranule else granule, eos = isLast)
+                input.read(packets.offset(i), packet, packets.size(i))
+                ogg.packet(packet, packets.size(i), granule = if (isLast) finalGranule else granule, eos = isLast)
                 if (isLast) ogg.flush() else ogg.flushIfFull()
             }
         }
@@ -129,24 +154,87 @@ object WebmOpusRemuxer {
 
     // ---------------------------------------------------------------- WebM reading
 
-    private class Packet(val data: ByteArray)
+    /** Random access through one buffer: a song has thousands of small elements, too many for a system call each. */
+    private class BufferedFile(private val raf: RandomAccessFile) {
+        val length: Long = raf.length()
+        private val buffer = ByteArray(64 * 1024)
+        private var start = 0L
+        private var filled = 0
 
-    private class Webm(val opusHead: ByteArray, val packets: List<Packet>, val endPaddingSamples: Long)
+        /** The byte at [at], 0..255. */
+        fun byteAt(at: Long): Int {
+            if (at < start || at >= start + filled) fill(at)
+            return buffer[(at - start).toInt()].toInt() and 0xFF
+        }
 
-    /** Just enough Matroska/EBML to pull one Opus track's frames out of a WebM file. */
-    private class WebmReader(private val raf: RandomAccessFile) {
-        private val length = raf.length()
+        /** [size] bytes from [at] into the start of [into]. */
+        fun read(at: Long, into: ByteArray, size: Int) {
+            var done = 0
+            while (done < size) {
+                val from = at + done
+                if (from < start || from >= start + filled) fill(from)
+                val offset = (from - start).toInt()
+                val n = minOf(filled - offset, size - done)
+                buffer.copyInto(into, done, offset, offset + n)
+                done += n
+            }
+        }
+
+        private fun fill(at: Long) {
+            filled = 0
+            raf.seek(at)
+            val n = if (at < length) raf.read(buffer) else -1
+            if (n <= 0) throw OpusRemuxException("The WebM file is truncated")
+            start = at
+            filled = n
+        }
+    }
+
+    /** Where each packet is in the file, how big it is and how long it plays, in file order. */
+    private class Packets {
+        private var offsets = LongArray(4096)
+        private var sizes = IntArray(4096)
+        private var samples = IntArray(4096)
+        var count = 0
+            private set
+        var totalSamples = 0L
+            private set
+        var largest = 0
+            private set
+
+        fun add(offset: Long, size: Int, duration: Long) {
+            if (count == offsets.size) {
+                offsets = offsets.copyOf(count * 2)
+                sizes = sizes.copyOf(count * 2)
+                samples = samples.copyOf(count * 2)
+            }
+            offsets[count] = offset
+            sizes[count] = size
+            samples[count] = duration.toInt()
+            count++
+            totalSamples += duration
+            largest = maxOf(largest, size)
+        }
+
+        fun offset(i: Int) = offsets[i]
+        fun size(i: Int) = sizes[i]
+        fun samples(i: Int) = samples[i].toLong()
+    }
+
+    private class Webm(val opusHead: ByteArray, val packets: Packets, val endPaddingSamples: Long)
+
+    /** Just enough Matroska/EBML to find one Opus track's frames in a WebM file. */
+    private class WebmReader(private val file: BufferedFile) {
         private var opusHead: ByteArray? = null
         private var trackNumber = -1L
-        private var timecodeScale = 1_000_000L
-        private val packets = ArrayList<Packet>()
+        private val packets = Packets()
         private var endPadding = 0L
 
         fun read(): Webm {
             val header = element(0) ?: throw OpusRemuxException("Not a WebM file")
             if (header.id != 0x1A45DFA3L) throw OpusRemuxException("Not a WebM file")
             var pos = header.end
-            while (pos < length) {
+            while (pos < file.length) {
                 val e = element(pos) ?: break
                 if (e.id == 0x18538067L) readSegment(e)
                 pos = e.end
@@ -157,7 +245,6 @@ object WebmOpusRemuxer {
         private fun readSegment(segment: Element) {
             forEachChild(segment) { e ->
                 when (e.id) {
-                    0x1549A966L -> forEachChild(e) { if (it.id == 0x2AD7B1L) timecodeScale = uint(it) } // Info / TimecodeScale
                     0x1654AE6BL -> forEachChild(e) { if (it.id == 0xAEL) readTrack(it) } // Tracks / TrackEntry
                     0x1F43B675L -> readCluster(e)
                 }
@@ -184,57 +271,61 @@ object WebmOpusRemuxer {
         private fun readCluster(cluster: Element) {
             forEachChild(cluster) { e ->
                 when (e.id) {
-                    0xA3L -> readBlock(bytes(e)) // SimpleBlock
+                    0xA3L -> readBlock(e) // SimpleBlock
                     0xA0L -> { // BlockGroup: Block + optional DiscardPadding (ns, signed)
-                        var block: ByteArray? = null
+                        var ours = false
                         var discardNs = 0L
                         forEachChild(e) { g ->
                             when (g.id) {
-                                0xA1L -> block = bytes(g)
+                                0xA1L -> ours = readBlock(g)
                                 0x75A2L -> discardNs = sint(g)
                             }
                         }
-                        block?.let { if (readBlock(it)) endPadding = discardNs.coerceAtLeast(0) * SAMPLE_RATE / 1_000_000_000L }
+                        if (ours) endPadding = discardNs.coerceAtLeast(0) * SAMPLE_RATE / 1_000_000_000L
                     }
                 }
             }
         }
 
-        /** Returns true if the block belonged to the Opus track. */
-        private fun readBlock(block: ByteArray): Boolean {
-            val (track, trackLength) = vint(block, 0)
+        /** Remembers where the block's packet is. True if it belongs to the Opus track. */
+        private fun readBlock(block: Element): Boolean {
+            val (track, trackLength) = vint(block.dataStart)
             if (track != trackNumber || opusHead == null) return false
-            val flags = block[trackLength + 2].toInt()
-            if (flags and 0x06 != 0) throw OpusRemuxException("Laced WebM blocks are not supported")
-            packets += Packet(block.copyOfRange(trackLength + 3, block.size))
+            if (file.byteAt(block.dataStart + trackLength + 2) and 0x06 != 0) throw OpusRemuxException("Laced WebM blocks are not supported")
+            val offset = block.dataStart + trackLength + 3
+            val size = block.end - offset
+            if (size < 0 || size > MAX_PACKET_BYTES) throw OpusRemuxException("Corrupt WebM block")
+            // The first two bytes say how long the packet plays.
+            val start = ByteArray(minOf(size, 2L).toInt()).also { file.read(offset, it, it.size) }
+            packets.add(offset, size.toInt(), packetSamples(start))
             return true
         }
 
         private class Element(val id: Long, val dataStart: Long, val end: Long)
 
         private fun element(pos: Long): Element? {
-            if (pos >= length) return null
-            raf.seek(pos)
-            val first = raf.read()
-            if (first <= 0) throw OpusRemuxException("Corrupt WebM element at $pos")
+            if (pos >= file.length) return null
+            val first = file.byteAt(pos)
+            if (first == 0) throw OpusRemuxException("Corrupt WebM element at $pos")
             val idLength = Integer.numberOfLeadingZeros(first) - 23
             if (idLength !in 1..4) throw OpusRemuxException("Corrupt WebM element id at $pos")
             var id = first.toLong()
-            repeat(idLength - 1) { id = (id shl 8) or raf.read().toLong() }
-            val sizeFirst = raf.read()
+            for (i in 1 until idLength) id = (id shl 8) or file.byteAt(pos + i).toLong()
+            val sizeAt = pos + idLength
+            val sizeFirst = file.byteAt(sizeAt)
             val sizeLength = Integer.numberOfLeadingZeros(sizeFirst) - 23
             if (sizeLength !in 1..8) throw OpusRemuxException("Corrupt WebM element size at $pos")
             var size = (sizeFirst and (0xFF shr sizeLength)).toLong()
             var allOnes = size == (0xFF shr sizeLength).toLong()
-            repeat(sizeLength - 1) {
-                val b = raf.read()
+            for (i in 1 until sizeLength) {
+                val b = file.byteAt(sizeAt + i)
                 size = (size shl 8) or b.toLong()
                 if (b != 0xFF) allOnes = false
             }
-            val dataStart = pos + idLength + sizeLength
+            val dataStart = sizeAt + sizeLength
             // Unknown size (live recordings): runs to the end of the file.
-            val end = if (allOnes) length else dataStart + size
-            if (end > length) throw OpusRemuxException("The WebM file is truncated")
+            val end = if (allOnes) file.length else dataStart + size
+            if (end > file.length) throw OpusRemuxException("The WebM file is truncated")
             return Element(id, dataStart, end)
         }
 
@@ -249,9 +340,8 @@ object WebmOpusRemuxer {
 
         private fun bytes(e: Element): ByteArray {
             val size = e.end - e.dataStart
-            if (size > 64L * 1024 * 1024) throw OpusRemuxException("Implausibly large WebM element")
-            raf.seek(e.dataStart)
-            return ByteArray(size.toInt()).also { raf.readFully(it) }
+            if (size > MAX_HEADER_BYTES) throw OpusRemuxException("Implausibly large WebM element")
+            return ByteArray(size.toInt()).also { file.read(e.dataStart, it, it.size) }
         }
 
         private fun uint(e: Element): Long = bytes(e).fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 0xFF) }
@@ -264,13 +354,13 @@ object WebmOpusRemuxer {
             return v
         }
 
-        /** EBML variable-length integer (marker bit removed) and its length. */
-        private fun vint(buf: ByteArray, at: Int): Pair<Long, Int> {
-            val first = buf[at].toInt() and 0xFF
+        /** EBML variable-length integer at [at] (marker bit removed) and its length. */
+        private fun vint(at: Long): Pair<Long, Int> {
+            val first = file.byteAt(at)
             val len = Integer.numberOfLeadingZeros(first) - 23
             if (len !in 1..8) throw OpusRemuxException("Corrupt block header")
             var v = (first and (0xFF shr len)).toLong()
-            for (i in 1 until len) v = (v shl 8) or (buf[at + i].toLong() and 0xFF)
+            for (i in 1 until len) v = (v shl 8) or file.byteAt(at + i).toLong()
             return v to len
         }
     }
@@ -287,11 +377,12 @@ object WebmOpusRemuxer {
         private var bos = false
         private var eos = false
 
-        fun packet(packet: ByteArray, granule: Long, bos: Boolean = false, eos: Boolean = false) {
+        /** The first [size] bytes of [packet]. */
+        fun packet(packet: ByteArray, size: Int, granule: Long, bos: Boolean = false, eos: Boolean = false) {
             if (bos) this.bos = true
             var offset = 0
             while (true) {
-                val chunk = minOf(255, packet.size - offset)
+                val chunk = minOf(255, size - offset)
                 if (lacing.size == 255) emit(midPacket = offset > 0)
                 lacing += chunk
                 data.write(packet, offset, chunk)

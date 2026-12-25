@@ -5,6 +5,7 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -39,10 +40,11 @@ object DashMp4Muxer {
     private const val MAX_MOOF_BYTES = 16 * 1024 * 1024
     private const val NON_SYNC_SAMPLE = 0x10000
 
-    fun mux(video: File, audio: File, output: File) {
+    /** [userData]: a `udta` box with the tags ([Mp4Tagger.userData][io.github.rudolfhk.audiosaver.core.tag.Mp4Tagger.userData]), written along. */
+    fun mux(video: File, audio: File, output: File, userData: ByteArray? = null) {
         RandomAccessFile(video, "r").use { v ->
             RandomAccessFile(audio, "r").use { a ->
-                write(listOf(readTrack(v, "video", "vide"), readTrack(a, "audio", "soun")), output, VIDEO_BRANDS)
+                write(listOf(readTrack(v, "video", "vide"), readTrack(a, "audio", "soun")), output, VIDEO_BRANDS, userData)
             }
         }
     }
@@ -248,7 +250,7 @@ object DashMp4Muxer {
     // ---------------------------------------------------------------- writing
 
     /** Writes [tracks] (track ids 1, 2, ... in this order) as one regular MP4. */
-    private fun write(tracks: List<Track>, output: File, brands: List<String>) {
+    private fun write(tracks: List<Track>, output: File, brands: List<String>, userData: ByteArray? = null) {
         val first = tracks.first()
         val movieTimescale = u32(first.movieHeader, headerSize(first.movieHeader) + (if (first.movieHeader[8] == 1.toByte()) 20 else 12))
             .takeIf { it > 0 } ?: 1000L
@@ -275,6 +277,7 @@ object DashMp4Muxer {
             val payload = ByteArrayOutputStream()
             payload.write(patchMvhd(first.movieHeader.copyOf(), movieDuration, nextTrackId = tracks.size + 1))
             tracks.forEachIndexed { index, track -> payload.write(buildTrak(track, index + 1, offsets[index], useCo64, movieTimescale)) }
+            userData?.let(payload::write)
             return box("moov", payload.toByteArray())
         }
 
@@ -300,16 +303,15 @@ object DashMp4Muxer {
         val sizes = IntArray(track.sampleCount)
         val durations = IntArray(track.sampleCount)
         val ctos = IntArray(track.sampleCount)
-        val syncSamples = mutableListOf<Int>()
+        val syncSamples = IntArray(track.sampleCount) // numbered from 1, the first [syncCount] are used
+        var syncCount = 0
         var i = 0
         for (run in samples) {
-            for (s in run.sizes.indices) {
-                sizes[i] = run.sizes[s]
-                durations[i] = run.durations[s]
-                ctos[i] = run.compositionOffsets[s]
-                if (run.sync[s]) syncSamples += i + 1
-                i++
-            }
+            run.sizes.copyInto(sizes, i)
+            run.durations.copyInto(durations, i)
+            run.compositionOffsets.copyInto(ctos, i)
+            for (s in run.sync.indices) if (run.sync[s]) syncSamples[syncCount++] = i + s + 1
+            i += run.sizes.size
         }
 
         val stbl = ByteArrayOutputStream()
@@ -321,8 +323,8 @@ object DashMp4Muxer {
             val version = if (ctos.any { it < 0 }) 1 else 0
             stbl.write(fullBox("ctts", version, runLengths(ctos) { count, value -> putInt(count); putInt(value) }))
         }
-        if (syncSamples.size != sizes.size) {
-            stbl.write(fullBox("stss", 0, entries(syncSamples.size) { k -> putInt(syncSamples[k]) }))
+        if (syncCount != sizes.size) {
+            stbl.write(fullBox("stss", 0, entries(syncCount) { k -> putInt(syncSamples[k]) }))
         }
         stbl.write(fullBox("stsc", 0, stscEntries(samples.map { it.sizes.size })))
         stbl.write(fullBox("stsz", 0, ByteBuffer.allocate(8 + 4 * sizes.size).putInt(0).putInt(sizes.size).apply { sizes.forEach { putInt(it) } }.array()))
@@ -379,12 +381,17 @@ object DashMp4Muxer {
 
     /** entry_count + run-length encoded (count, value) pairs. */
     private inline fun runLengths(values: IntArray, writeEntry: ByteBuffer.(count: Int, value: Int) -> Unit): ByteArray {
-        val pairs = mutableListOf<Pair<Int, Int>>()
-        for (v in values) {
-            if (pairs.isNotEmpty() && pairs.last().second == v) pairs[pairs.lastIndex] = pairs.last().first + 1 to v else pairs += 1 to v
+        // Counted first: an hour of video has over 100,000 samples, too many for a list of pairs.
+        var runs = 0
+        for (i in values.indices) if (i == 0 || values[i] != values[i - 1]) runs++
+        val buffer = ByteBuffer.allocate(4 + runs * 8).putInt(runs)
+        var start = 0
+        while (start < values.size) {
+            var end = start + 1
+            while (end < values.size && values[end] == values[start]) end++
+            buffer.writeEntry(end - start, values[start])
+            start = end
         }
-        val buffer = ByteBuffer.allocate(4 + pairs.size * 8).putInt(pairs.size)
-        pairs.forEach { (count, value) -> buffer.writeEntry(count, value) }
         return buffer.array()
     }
 
@@ -517,6 +524,8 @@ object DashMp4Muxer {
         val buffer = ByteArray(256 * 1024)
         var remaining = length
         while (remaining > 0) {
+            // Cancelling interrupts the thread: merging a big video must stop then, not at its end.
+            if (Thread.interrupted()) throw InterruptedIOException("Cancelled")
             val n = read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
             if (n < 0) throw MuxException("Unexpected end of file while copying media data")
             out.write(buffer, 0, n)

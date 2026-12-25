@@ -5,6 +5,7 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -61,6 +62,12 @@ class TaggingException(message: String) : IOException(message)
  * rewritten to `M4A ` (same box size) because some players refuse files branded `dash`.
  */
 object Mp4Tagger {
+
+    /**
+     * The tags as a complete `udta` box, for a file that is being written anyway: [DashMp4Muxer][io.github.rudolfhk.audiosaver.core.video.DashMp4Muxer]
+     * puts it into the `moov` it builds. Tagging a finished file copies all of it once more.
+     */
+    fun userData(metadata: TrackMetadata): ByteArray = box("udta", buildMeta(metadata))
 
     private const val MAX_MOOV_BYTES = 64L * 1024 * 1024
     private val CONTAINERS_WITH_OFFSETS = setOf("trak", "mdia", "minf", "stbl")
@@ -339,6 +346,8 @@ object Mp4Tagger {
         val buffer = ByteArray(256 * 1024)
         var remaining = length
         while (remaining > 0) {
+            // Cancelling interrupts the thread: a long copy must stop then, not at its end.
+            if (Thread.interrupted()) throw InterruptedIOException("Cancelled")
             val n = read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
             if (n < 0) throw TaggingException("Unexpected end of file while copying")
             out.write(buffer, 0, n)

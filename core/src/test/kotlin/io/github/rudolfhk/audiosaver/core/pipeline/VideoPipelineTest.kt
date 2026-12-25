@@ -249,7 +249,6 @@ class VideoPipelineTest {
         assertEquals("Blender - Big Buck Bunny.m4a", done.saved!!.displayName)
         val video = assertIs<VideoResult.Saved>(done.video)
         assertEquals(240, video.height, "the only H.264 stream (VP9 1080p must be ignored)")
-        assertNull(video.warning)
         assertEquals("Blender - Big Buck Bunny.mp4", video.saved.displayName)
         assertEquals(PipelineMime.VIDEO, video.saved.mimeType)
 
@@ -323,6 +322,25 @@ class VideoPipelineTest {
         assertTrue(failed.detail.startsWith("Not enough free space"), failed.detail)
         assertEquals(listOf("/audio"), requested.distinct(), "the video must not be fetched")
         assertTrue(states.filterIsInstance<DownloadState.Downloading>().none { it.withVideo })
+    }
+
+    @Test fun `not enough space for a video only download doesn't promise a saved song`() {
+        val huge = VideoStreamSource(server.url("/video-big").toString(), 1920, 1080, 30, "avc1.640028", 1, Long.MAX_VALUE / 8)
+        run(engine(videoStreams = listOf(huge)), DownloadOptions.videoOnly(VideoQuality.BEST))
+        val failed = assertIs<DownloadState.Failed>(states.last())
+        assertEquals(FailureReason.STORAGE, failed.reason)
+        assertFalse("still saved" in failed.detail, failed.detail)
+        assertTrue(requested.isEmpty())
+    }
+
+    @Test fun `a merged video that can't be written is a storage problem`() {
+        // A folder where the merged file should go: writing it fails, as on a full disk.
+        val blocked = File(File(tmp.root, "work"), "$videoId.merged.mp4").apply { mkdirs() }
+        run(engine())
+        val done = assertIs<DownloadState.Done>(states.last())
+        assertNotNull(done.saved)
+        assertEquals(FailureReason.STORAGE, assertIs<VideoResult.Failed>(done.video).reason)
+        assertFalse(blocked.exists(), "cleaned up")
     }
 
     @Test fun `video only with no usable stream fails without downloading anything`() {

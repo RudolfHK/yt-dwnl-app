@@ -40,6 +40,25 @@ class FileNamesTest {
         assertEquals(title + ".m4a", FileNames.forTrack(null, title, "m4a"))
     }
 
+    @Test fun `long titles in scripts with more bytes per letter still fit the file system`() {
+        // A file name holds at most 255 bytes. 100 Japanese letters (YouTube's title limit) are 300.
+        val title = "音".repeat(100)
+        val names = listOf(
+            FileNames.forTrack("アーティスト", title, "opus"),
+            FileNames.forTrack(null, title, "mp4"),
+            FileNames.forTrack(null, title, "m4a", trackNumber = 12),
+            FileNames.forFolder(title),
+            FileNames.forTrack(null, "🎵".repeat(100), "m4a"),
+        )
+        for (name in names) {
+            val bytes = name.toByteArray(Charsets.UTF_8)
+            // Leaves room for " (12)" after a name clash and for ".zh-Hant-TW.srt" next to a video.
+            assertTrue(bytes.size <= 235, "${bytes.size} bytes: $name")
+            assertEquals(name, String(bytes, Charsets.UTF_8), "cut through a letter")
+        }
+        assertEquals("音".repeat(60) + ".m4a", FileNames.forTrack(null, "音".repeat(60), "m4a"), "180 bytes are fine")
+    }
+
     @Test fun `folder names are cut the same way`() {
         val album = "b".repeat(119) + "\uD83D\uDE00"
         assertEquals("b".repeat(119), FileNames.forFolder(album))

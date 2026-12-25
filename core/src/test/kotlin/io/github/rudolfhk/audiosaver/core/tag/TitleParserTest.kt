@@ -26,6 +26,15 @@ class TitleParserTest {
         check("Artist - Song (Live, 2019)", null, "Artist", "Song (Live, 2019)")
     }
 
+    @Test fun `an apostrophe is not a quotation mark`() {
+        check("Don't Stop Believin' (Official Audio)", "Journey", "Journey", "Don't Stop Believin'")
+        check("Can't Stop Won't Stop", "Some Band", "Some Band", "Can't Stop Won't Stop")
+        check("Rock 'n' Roll All Nite", "KISS", "KISS", "Rock 'n' Roll All Nite")
+        check("Knockin' On Heaven's Door", "Bob Dylan", "Bob Dylan", "Knockin' On Heaven's Door")
+        // Around words it is one:
+        check("Adele 'Hello' (Official Video)", "AdeleVEVO", "Adele", "Hello")
+    }
+
     @Test fun `quoted titles`() {
         check("Taylor Swift \"Shake It Off\" (Official Video)", "TaylorSwiftVEVO", "Taylor Swift", "Shake It Off")
         check("Kraftwerk „Das Model“", null, "Kraftwerk", "Das Model")

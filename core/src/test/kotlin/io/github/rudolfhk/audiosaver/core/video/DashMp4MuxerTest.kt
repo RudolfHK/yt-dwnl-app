@@ -1,5 +1,6 @@
 package io.github.rudolfhk.audiosaver.core.video
 
+import io.github.rudolfhk.audiosaver.core.tag.CoverArt
 import io.github.rudolfhk.audiosaver.core.tag.Mp4Tagger
 import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
 import org.junit.Assume.assumeTrue
@@ -7,11 +8,14 @@ import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -220,6 +224,30 @@ class DashMp4MuxerTest {
         val movieTimescale = segmentDuration / l.trackSeconds[0]
         assertTrue(segmentDuration > 0, "a zero-length edit in a regular MP4 means 'show nothing'")
         assertTrue(abs(segmentDuration / movieTimescale - 6.0) < 0.1, "edit covers the track: $segmentDuration")
+    }
+
+    @Test fun `tags written while merging give the same file as tagging it afterwards`() {
+        val video = dashVideo()
+        val audio = dashAudio()
+        val jpeg = make("cover.jpg", "-f", "lavfi", "-i", "testsrc=size=320x180", "-frames:v", "1")
+        val metadata = TrackMetadata("Big Buck Bunny", "Blender", 2008, "https://www.youtube.com/watch?v=aqz-KE-bpKQ", cover = CoverArt(jpeg.readBytes(), 320, 180))
+        val merged = File(tmp.root, "merged.mp4").also { DashMp4Muxer.mux(video, audio, it) }
+        val taggedAfterwards = File(tmp.root, "after.mp4").also { Mp4Tagger.tag(merged, it, metadata) }
+        val taggedAtOnce = File(tmp.root, "at-once.mp4").also { DashMp4Muxer.mux(video, audio, it, Mp4Tagger.userData(metadata)) }
+        assertContentEquals(taggedAfterwards.readBytes(), taggedAtOnce.readBytes())
+        assertEquals("", decodeErrors(taggedAtOnce))
+    }
+
+    @Test fun `cancelling stops merging and tagging instead of waiting for the end`() {
+        val video = dashVideo()
+        val audio = dashAudio()
+        val merged = assertMerged(video, audio, 6.0)
+        // A cancelled coroutine interrupts the thread that does the work.
+        Thread.currentThread().interrupt()
+        assertFailsWith<InterruptedIOException> { DashMp4Muxer.mux(video, audio, File(tmp.root, "cancelled.mp4")) }
+        Thread.currentThread().interrupt()
+        assertFailsWith<InterruptedIOException> { Mp4Tagger.tag(merged, File(tmp.root, "cancelled-tags.mp4"), TrackMetadata("T", "A", 2008, null)) }
+        assertFalse(Thread.interrupted(), "the interrupt is used up")
     }
 
     @Test fun `the merged file can be tagged like the audio`() {

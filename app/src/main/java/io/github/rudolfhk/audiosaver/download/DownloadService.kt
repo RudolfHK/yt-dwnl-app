@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Foreground service (type dataSync) that works through the [DownloadController]'s queue: one
@@ -171,7 +172,12 @@ class DownloadService : Service() {
         val dropped = controller.abandonQueue()
         if (dropped > 0) notifications.queueDropped(dropped)
         controller.cancel()
-        if (loop?.isActive != true) stopSelf()
+        // Android ends the app unless the service stops within a few seconds. Usually the loop stops
+        // it right away. A step that is still busy with a big file must not hold it up.
+        scope.launch {
+            withTimeoutOrNull(STOP_WITHIN_MS) { loop?.join() }
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
@@ -181,6 +187,7 @@ class DownloadService : Service() {
 
     companion object {
         private const val NOTIFY_INTERVAL_MS = 500L
+        private const val STOP_WITHIN_MS = 2_000L
         private const val ACTION_RUN = "io.github.rudolfhk.audiosaver.RUN"
         private const val TIME_LIMIT_MESSAGE =
             "Android stopped the background download (foreground-service time limit reached)."

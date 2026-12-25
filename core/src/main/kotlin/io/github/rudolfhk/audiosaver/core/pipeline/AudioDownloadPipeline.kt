@@ -36,6 +36,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 enum class MediaKind {
@@ -98,7 +99,6 @@ sealed interface VideoResult {
         val width: Int,
         val height: Int,
         val fps: Int,
-        val warning: String?,
         /** With "parallel chunk downloads" on: how the connections were used and what they gained. */
         val connections: ConnectionReport? = null,
         /** The .srt saved next to the video, when subtitles were asked for and found. */
@@ -160,7 +160,7 @@ sealed interface DownloadState {
         /** Parallel chunk downloads (video part, when switched on): connections and their gain. */
         val connections: ConnectionReport? = null,
     ) : DownloadState {
-        val fraction: Float? get() = totalBytes?.let { (bytesDownloaded.toDouble() / it).toFloat().coerceIn(0f, 1f) }
+        val fraction: Float? get() = totalBytes?.takeIf { it > 0 }?.let { (bytesDownloaded.toDouble() / it).toFloat().coerceIn(0f, 1f) }
     }
 
     data class Saving(val videoId: VideoId, val title: String) : DownloadState
@@ -226,7 +226,6 @@ class AudioDownloadPipeline(
         val muxAudio = File(workDir, "$videoId.mux.part")
         val rawVideo = File(workDir, "$videoId.video.part")
         val merged = File(workDir, "$videoId.merged.mp4")
-        val taggedVideo = File(workDir, "$videoId.tagged.mp4")
         val processing = options.processing
         try {
             coroutineScope {
@@ -240,7 +239,7 @@ class AudioDownloadPipeline(
                 var videoStream: VideoStreamSource? = null
                 options.video?.let { quality ->
                     val (stream, problem) = videoStreamFor(audio, quality)
-                    videoResult = problem ?: stream?.let { checkSpace(audio, it) }
+                    videoResult = problem ?: stream?.let { checkSpace(audio, it, options.saveAudio) }
                     if (videoResult == null) videoStream = stream
                 }
                 if (!options.saveAudio && videoStream == null) {
@@ -351,7 +350,7 @@ class AudioDownloadPipeline(
                         videoProgress.flush()
                         onState(DownloadState.Merging(videoId, metadata.title))
                         // Videos get the thumbnail in its own 16:9 shape, songs the square.
-                        val savedVideo = saveVideo(metadata.copy(replayGain = null, cover = covers?.picture ?: metadata.cover), video, audioForVideo, rawVideo, merged, taggedVideo)
+                        val savedVideo = saveVideo(metadata.copy(replayGain = null, cover = covers?.picture ?: metadata.cover), video, audioForVideo, rawVideo, merged)
                             .copy(connections = connectionReport)
                         if (processing.subtitles) withSubtitles(videoId, savedVideo, captions.get(), metadata) else savedVideo
                     } catch (e: Exception) {
@@ -381,7 +380,7 @@ class AudioDownloadPipeline(
                 },
             )
         } finally {
-            listOf(raw, muxAudio, rawVideo, merged, taggedVideo).forEach(File::delete)
+            listOf(raw, muxAudio, rawVideo, merged).forEach(File::delete)
             workDir.listFiles { f -> f.name.startsWith("$videoId.") }?.forEach(File::delete)
         }
     }
@@ -432,10 +431,10 @@ class AudioDownloadPipeline(
     }
 
     /**
-     * Peak use in the work folder: raw audio + raw video + merged file, then merged + tagged copy.
-     * The video's size is known before downloading, so a full disk is reported before wasting data.
+     * Peak use in the work folder: raw audio + raw video + merged file. The video's size is known
+     * before downloading, so a full disk is reported before wasting data.
      */
-    private fun checkSpace(audio: ResolvedAudio, video: VideoStreamSource): VideoResult.Failed? {
+    private fun checkSpace(audio: ResolvedAudio, video: VideoStreamSource, savesAudio: Boolean): VideoResult.Failed? {
         val videoBytes = video.contentLength ?: return null
         val needed = (2 * videoBytes + 2 * (audio.stream.contentLength ?: 0)) * 11 / 10 + 20L * 1024 * 1024
         val free = workDir.usableSpace
@@ -443,7 +442,7 @@ class AudioDownloadPipeline(
         return VideoResult.Failed(
             FailureReason.STORAGE,
             "Not enough free space for the ${video.height}p video: it needs about ${needed / 1_000_000} MB while working, " +
-                "${free / 1_000_000} MB are free. The audio was still saved.",
+                "${free / 1_000_000} MB are free." + if (savesAudio) " The audio was still saved." else "",
         )
     }
 
@@ -453,29 +452,21 @@ class AudioDownloadPipeline(
         rawAudio: File,
         rawVideo: File,
         merged: File,
-        tagged: File,
     ): VideoResult.Saved {
-        withContext(Dispatchers.IO) {
-            try {
-                DashMp4Muxer.mux(rawVideo, rawAudio, merged)
-            } catch (e: MuxException) {
-                throw AudioSaveException(FailureReason.DOWNLOAD_FAILED, "Couldn't merge video and audio: ${e.message}", e)
-            }
-            rawVideo.delete()
+        // The tags are written while merging: adding them afterwards copies the whole video once more.
+        val tags = Mp4Tagger.userData(metadata)
+        try {
+            runInterruptible(Dispatchers.IO) { DashMp4Muxer.mux(rawVideo, rawAudio, merged, tags) }
+        } catch (e: MuxException) {
+            throw AudioSaveException(FailureReason.DOWNLOAD_FAILED, "Couldn't merge video and audio: ${e.message}", e)
+        } catch (e: IOException) {
+            if (!currentCoroutineContext().isActive) throw e // interrupted by a cancel
+            throw AudioSaveException(FailureReason.STORAGE, "Couldn't write the merged video: ${e.message}", e)
         }
-        val warning = withContext(Dispatchers.IO) {
-            try {
-                Mp4Tagger.tag(merged, tagged, metadata)
-                merged.delete()
-                null
-            } catch (e: IOException) {
-                "Saved without embedded tags: ${e.message}"
-            }
-        }
-        val file = if (tagged.exists() && warning == null) tagged else merged
+        withContext(Dispatchers.IO) { rawVideo.delete() }
         val name = FileNames.forTrack(metadata.artist, metadata.title, "mp4")
-        val saved = saveVerified(file, name, VIDEO_MIME, metadata, null, MediaKind.VIDEO)
-        return VideoResult.Saved(saved, stream.width, stream.height, stream.fps, warning)
+        val saved = saveVerified(merged, name, VIDEO_MIME, metadata, null, MediaKind.VIDEO)
+        return VideoResult.Saved(saved, stream.width, stream.height, stream.fps)
     }
 
     private suspend fun saveVerified(
@@ -648,6 +639,12 @@ object FileNames {
     private val WHITESPACE = Regex("""\s+""")
     private const val MAX_BASE_LENGTH = 120
 
+    /**
+     * File names hold at most 255 bytes, and many scripts need 2 to 4 per letter. This leaves room
+     * for the extension, a " (12)" after a name clash and ".zh-Hant-TW.srt" next to a video.
+     */
+    private const val MAX_BASE_BYTES = 225
+
     /** "Artist - Title.m4a", or "03 - Title.m4a" inside an album folder. */
     fun forTrack(artist: String?, title: String, extension: String, trackNumber: Int? = null): String {
         val base = if (trackNumber != null) {
@@ -664,11 +661,24 @@ object FileNames {
 
     private fun clean(base: String, fallback: String): String =
         ILLEGAL.replace(base, "_").replace(WHITESPACE, " ").trim().trim('.').ifEmpty { fallback }
-            .cutAt(MAX_BASE_LENGTH).trimEnd()
+            .fitting().trimEnd()
 
-    /** At most [max] chars, but never half an emoji: a lone surrogate isn't valid text and ends up as "?" in the name. */
-    private fun String.cutAt(max: Int): String {
-        if (length <= max) return this
-        return substring(0, if (this[max - 1].isHighSurrogate()) max - 1 else max)
+    /** The start that fits both limits. Never half an emoji: a lone surrogate isn't valid text and ends up as "?" in the name. */
+    private fun String.fitting(): String {
+        var end = 0
+        var bytes = 0
+        while (end < length) {
+            val codePoint = codePointAt(end)
+            bytes += when {
+                codePoint < 0x80 -> 1
+                codePoint < 0x800 -> 2
+                codePoint < 0x10000 -> 3
+                else -> 4
+            }
+            val next = end + Character.charCount(codePoint)
+            if (next > MAX_BASE_LENGTH || bytes > MAX_BASE_BYTES) break
+            end = next
+        }
+        return substring(0, end)
     }
 }
