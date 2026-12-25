@@ -6,6 +6,9 @@ name: Daily checks
 #
 # live-youtube:      the real YouTube, once a day. A bot check on GitHub's network is "no verdict".
 # extractor-update:  when the NewPipe app moves to a newer NewPipeExtractor, a pull request with it.
+# auto-release:      only with the variable AUTO_RELEASE set to "on". The latest release with that
+#                    newer extractor and nothing else, tested like every push plus the live tests,
+#                    becomes the next patch release. The pull request above is then merged too.
 on:
   schedule:
     - cron: "17 5 * * *"
@@ -118,6 +121,7 @@ jobs:
           cat "$BODY" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open the pull request
+        id: pr
         if: steps.open.outputs.exists == 'false'
         uses: peter-evans/create-pull-request@v7
         with:
@@ -131,3 +135,180 @@ jobs:
             engine-newpipe/src/main/kotlin/io/github/rudolfhk/audiosaver/engine/newpipe/NewPipeExtractionEngine.kt
             README.md
             app/src/main/java/io/github/rudolfhk/audiosaver/ui/SettingsScreen.kt
+
+      # With automatic releases on, this branch follows too. Otherwise a later release from it
+      # would go back to the older extractor (release.yml refuses that).
+      - name: Merge it
+        if: vars.AUTO_RELEASE == 'on' && steps.tests.outcome == 'success' && steps.pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+          HEAD: ${{ steps.pr.outputs.pull-request-head-sha }}
+        run: |
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/merge" -f merge_method=merge -f sha="$HEAD" > /dev/null
+          echo "Merged pull request #$NUMBER (AUTO_RELEASE is on)." >> "$GITHUB_STEP_SUMMARY"
+
+  # The latest release plus the newer extractor. Never anything else from the branch, so unreleased
+  # work doesn't ship by itself. The first release is always published by hand.
+  auto-release:
+    if: vars.AUTO_RELEASE == 'on' && (github.event_name != 'schedule' || vars.DAILY_CHECKS == 'on')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    outputs:
+      ready: ${{ steps.candidate.outputs.ready }}
+      sha: ${{ steps.candidate.outputs.sha }}
+      branch: ${{ steps.candidate.outputs.branch }}
+      version: ${{ steps.base.outputs.next }}
+      notes: ${{ steps.candidate.outputs.notes }}
+    steps:
+      # The scripts come from this branch, the app from the latest release.
+      - uses: actions/checkout@v6
+
+      - name: Latest release
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/error.txt"); then
+            :
+          elif grep -q "HTTP 404" "$RUNNER_TEMP/error.txt"; then
+            echo "No release yet. Publish the first one by hand (README: Publishing a release). Automatic releases build on it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          else
+            cat "$RUNNER_TEMP/error.txt"
+            exit 1
+          fi
+          v="${tag#v}"
+          if ! [[ "$v" =~ ^([0-9]{1,3})\.([0-9]{1,3})(\.([0-9]{1,3}))?$ ]]; then
+            echo "::error title=Automatic release::The latest release $tag isn't named like v1.2.3."
+            exit 1
+          fi
+          patch="${BASH_REMATCH[4]:-0}"
+          if [ "$patch" -ge 999 ]; then
+            echo "::error title=Automatic release::$tag has the highest patch number. Publish the next version by hand."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "next=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((10#$patch + 1))" >> "$GITHUB_OUTPUT"
+
+      - name: The latest release with NewPipe's extractor
+        id: newer
+        if: steps.base.outputs.tag != ''
+        env:
+          TAG: ${{ steps.base.outputs.tag }}
+        run: |
+          git fetch -q --depth 1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          git worktree add -q --detach "$RUNNER_TEMP/release" "$TAG"
+          python3 scripts/extractor_update.py --root "$RUNNER_TEMP/release" --base "$TAG"
+
+      - name: Anything to release?
+        id: go
+        if: steps.base.outputs.tag != ''
+        env:
+          TAG: ${{ steps.base.outputs.tag }}
+          CHANGED: ${{ steps.newer.outputs.changed }}
+          CODE: ${{ steps.newer.outputs.code_changed }}
+        run: |
+          if [ "$CHANGED" != true ]; then
+            echo "$TAG already has the extractor that NewPipe uses." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$CODE" != true ]; then
+            echo "NewPipe's new extractor version has the same code as the one in $TAG. No release needed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK
+        if: steps.go.outputs.go == 'true'
+        uses: actions/setup-java@v5
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: gradle
+      - name: Install ffmpeg
+        if: steps.go.outputs.go == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      # The unit and device tests follow in build.yml, on exactly this commit.
+      - name: Live YouTube tests with the new extractor
+        if: steps.go.outputs.go == 'true'
+        working-directory: ${{ runner.temp }}/release
+        env:
+          LIVE_YOUTUBE: "1"
+        run: ./gradlew :engine-newpipe:test --tests '*LiveYouTubeTest*' --stacktrace
+
+      - name: Live summary
+        if: always() && steps.go.outputs.go == 'true'
+        run: python3 scripts/live_summary.py "$RUNNER_TEMP/release/engine-newpipe/build/test-results/test" | tee "$RUNNER_TEMP/live.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push the release candidate
+        id: candidate
+        if: steps.go.outputs.go == 'true'
+        env:
+          VERSION: ${{ steps.base.outputs.next }}
+          SHORT: ${{ steps.newer.outputs.short }}
+          DATE: ${{ steps.newer.outputs.date }}
+          NOTES: ${{ steps.newer.outputs.notes }}
+        run: |
+          git -C "$RUNNER_TEMP/release" -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -am "Follow NewPipe to NewPipeExtractor $SHORT ($DATE)"
+          sha=$(git -C "$RUNNER_TEMP/release" rev-parse HEAD)
+          branch="auto-release/v$VERSION"
+          # From the main checkout: that's where actions/checkout put the push credentials.
+          git push -q --force origin "$sha:refs/heads/$branch"
+          end="NOTES_$(openssl rand -hex 8)"
+          {
+            echo "ready=true"
+            echo "branch=$branch"
+            echo "sha=$sha"
+            echo "notes<<$end"
+            cat "$NOTES"
+            echo
+            cat "$RUNNER_TEMP/live.md"
+            echo "$end"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload live results
+        if: always() && steps.go.outputs.go == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: auto-release-live-results
+          path: |
+            ${{ runner.temp }}/release/engine-newpipe/build/reports/tests/
+            ${{ runner.temp }}/release/engine-newpipe/build/test-results/
+
+  # Unit tests, lint and both emulators, exactly as for every push.
+  auto-release-tests:
+    needs: auto-release
+    if: needs.auto-release.outputs.ready == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.auto-release.outputs.sha }}
+
+  auto-release-publish:
+    needs: [auto-release, auto-release-tests]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.auto-release.outputs.version }}
+      ref: ${{ needs.auto-release.outputs.sha }}
+      notes: ${{ needs.auto-release.outputs.notes }}
+    secrets: inherit
+
+  # The release tag keeps the commit. The branch was only needed to test it.
+  auto-release-cleanup:
+    needs: [auto-release, auto-release-publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete the release candidate branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.auto-release.outputs.branch }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"

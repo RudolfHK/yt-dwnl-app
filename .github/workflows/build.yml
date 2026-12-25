@@ -1,11 +1,18 @@
 name: Build
 
-# Releases: release.yml. Daily YouTube check and NewPipeExtractor updates: daily.yml.
+# Releases: release.yml. Daily YouTube check and NewPipeExtractor updates: daily.yml, which also
+# runs this workflow on an automatic release's exact commit.
 on:
   push:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: "The commit to build. Empty: the one that started the run."
+        type: string
+        default: ""
 
 jobs:
   build:
@@ -14,6 +21,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - uses: gradle/actions/wrapper-validation@v6
 
       - name: Set up JDK
@@ -25,6 +34,9 @@ jobs:
 
       - name: Install ffmpeg (independent reader for the M4A tagging tests)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Tests of the extractor update script
+        run: if [ -f scripts/test_extractor_update.py ]; then python3 -m unittest discover -s scripts; fi
 
       - name: Unit tests, lint and debug APK
         env:
@@ -63,6 +75,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

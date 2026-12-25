@@ -8,6 +8,7 @@ name: Release
 # AUDIOSAVER_KEYSTORE_PASSWORD, AUDIOSAVER_KEY_ALIAS, AUDIOSAVER_KEY_PASSWORD. Create them with
 # scripts/create-release-key.sh). A release signed with a throwaway key could never be updated.
 # With the variable RELEASE_CERT_SHA256 set, a release signed with any other key fails too.
+# daily.yml calls it for automatic releases, with the exact commit to build and extra notes.
 
 on:
   push:
@@ -18,6 +19,19 @@ on:
         description: "Version, e.g. 1.0.0"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      ref:
+        description: "The commit to build and tag"
+        type: string
+        required: true
+      notes:
+        description: "Markdown at the top of the release notes"
+        type: string
+        default: ""
 
 concurrency:
   group: release
@@ -30,26 +44,45 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Version
         id: version
         env:
-          EVENT: ${{ github.event_name }}
           INPUT: ${{ inputs.version }}
           REF: ${{ github.ref_name }}
         run: |
-          if [ "$EVENT" = "workflow_dispatch" ]; then v="$INPUT"; else v="$REF"; fi
+          # "Run workflow" and daily.yml name the version, a pushed tag is the version.
+          if [ -n "$INPUT" ]; then v="$INPUT"; else v="$REF"; fi
           v="${v#v}"
           if ! [[ "$v" =~ ^[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,3})?$ ]]; then
             echo "::error title=Version::Use a version like 1.2 or 1.2.3, not '$v'."
             exit 1
           fi
-          if [ "$EVENT" = "workflow_dispatch" ] && git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then
+          if [ -n "$INPUT" ] && git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then
             echo "::error title=Version::The tag v$v exists already. Pick a higher version."
             exit 1
           fi
           echo "name=$v" >> "$GITHUB_OUTPUT"
           echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+      # An automatic release may have a newer extractor than this branch, when its pull request
+      # isn't merged yet. Releasing this would take every phone back to the older one.
+      - name: Not an older extractor than the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          engine="engine-newpipe/src/main/kotlin/io/github/rudolfhk/audiosaver/engine/newpipe/NewPipeExtractionEngine.kt"
+          date_in() { sed -n 's/.*const val EXTRACTOR_DATE = "\([0-9-]*\)".*/\1/p'; }
+          ours=$(date_in < "$engine")
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null) || exit 0
+          git fetch -q --depth 1 origin "refs/tags/$latest:refs/tags/$latest"
+          theirs=$(git show "$latest:$engine" 2>/dev/null | date_in || true)
+          if [ -n "$ours" ] && [ -n "$theirs" ] && [[ "$ours" < "$theirs" ]]; then
+            echo "::error title=Older extractor::This build has NewPipeExtractor from $ours, the latest release $latest one from $theirs. Merge the extractor pull request first."
+            exit 1
+          fi
 
       - name: Release key
         env:
@@ -123,12 +156,15 @@ jobs:
           FILE: ${{ steps.apk.outputs.file }}
           SHA256: ${{ steps.apk.outputs.sha256 }}
           CERT: ${{ steps.apk.outputs.cert }}
+          EXTRA: ${{ inputs.notes }}
         run: |
-          cat > notes.md <<NOTES
+          if [ -n "$EXTRA" ]; then printf '%s\n\n' "$EXTRA" > notes.md; else : > notes.md; fi
+          cat >> notes.md <<NOTES
           ## Install
 
           Download **$FILE** below and open it on the phone (Android 10 or newer). After that the
           app updates itself: when a newer release is out, its update card offers *Download and install*.
+          With *Install updates automatically* on (advanced settings), it installs them by itself.
 
           A test build from the Actions tab is signed with a different key: uninstall it once
           before installing a release.
@@ -145,7 +181,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ inputs.ref || github.sha }}
           name: Media Keep ${{ steps.version.outputs.name }}
           body_path: notes.md
           generate_release_notes: true
