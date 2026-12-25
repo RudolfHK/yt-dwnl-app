@@ -196,6 +196,14 @@
     <string name="update_waiting">Confirm the update in Android\'s dialog.</string>
     <string name="update_try_again">Try again</string>
 
+    <!-- Automatic updates (notifications) -->
+    <string name="update_channel">Updates</string>
+    <string name="update_channel_description">An update is ready or was installed automatically</string>
+    <string name="update_ready_title">Media Keep %1$s is ready</string>
+    <string name="update_ready_text">Tap to install the update.</string>
+    <string name="update_done_title">Updated to %1$s</string>
+    <string name="update_done_text">Installed automatically. You can turn this off in advanced settings.</string>
+
     <!-- Advanced settings -->
     <string name="settings_title">Advanced settings</string>
     <string name="settings_reset">Reset</string>
@@ -247,6 +255,10 @@
     <string name="settings_parallel_hint">Downloads big video files over up to 3 connections at once. The progress shows how many are in use and how much faster it is. Falls back to one connection if YouTube limits it.</string>
     <string name="settings_updates">Check for updates</string>
     <string name="settings_updates_hint">Once a day, asks GitHub (api.github.com) whether a newer app build or NewPipeExtractor release exists. Nothing about you or your downloads is sent.</string>
+    <string name="settings_auto_install">Install updates automatically</string>
+    <string name="settings_auto_install_hint">Only on Wi-Fi, while Media Keep is closed and nothing downloads. Android 12 and newer install without asking. Android 10 and 11 show a notification to tap.</string>
+    <string name="settings_auto_install_needs_check">Needs Check for updates.</string>
+    <string name="settings_auto_install_permission">Android needs your OK once, so updates can install without asking.</string>
 
     <string name="notification_channel">Downloads</string>
     <string name="notification_channel_description">Progress of the current audio download</string>

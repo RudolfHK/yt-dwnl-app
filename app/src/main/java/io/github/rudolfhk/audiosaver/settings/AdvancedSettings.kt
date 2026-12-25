@@ -24,6 +24,8 @@ data class Settings(
     val onlyNewSongs: Boolean = true,
     val parallelChunks: Boolean = false,
     val updateCheck: Boolean = true,
+    /** Installs a new release in the background (on Wi-Fi, while the app is closed). Needs [updateCheck]. Off by default. */
+    val autoInstall: Boolean = false,
     /** Saves a .srt next to each downloaded video. Off by default. */
     val subtitles: Boolean = false,
     /** Saves the captions as synced lyrics (.lrc) next to each downloaded song. Off by default. */
@@ -39,9 +41,13 @@ data class Settings(
                 audioFormat != d.audioFormat, coverArt != d.coverArt, smartTitles != d.smartTitles,
                 replayGain != d.replayGain, trimSilence != d.trimSilence, manualTrim != d.manualTrim,
                 reviewTags != d.reviewTags, onlyNewSongs != d.onlyNewSongs, parallelChunks != d.parallelChunks,
-                updateCheck != d.updateCheck, subtitles != d.subtitles, lyrics != d.lyrics, quickShare != d.quickShare,
+                updateCheck != d.updateCheck, autoInstall != d.autoInstall, subtitles != d.subtitles, lyrics != d.lyrics,
+                quickShare != d.quickShare,
             ).count { it }
         }
+
+    /** Both switches it needs are on. */
+    val installsAutomatically: Boolean get() = updateCheck && autoInstall
 
     /** What the pipeline does for a single link; [trim] comes from the start/end fields. */
     fun processing(trim: TimeRange = TimeRange.ALL) = Processing(
@@ -96,6 +102,7 @@ class AdvancedSettings(context: Context, fileName: String = "advanced") {
             putBoolean(K_ONLY_NEW, next.onlyNewSongs)
             putBoolean(K_PARALLEL, next.parallelChunks)
             putBoolean(K_UPDATES, next.updateCheck)
+            putBoolean(K_AUTO_INSTALL, next.autoInstall)
             putBoolean(K_SUBTITLES, next.subtitles)
             putBoolean(K_LYRICS, next.lyrics)
             putBoolean(K_QUICK_SHARE, next.quickShare)
@@ -131,6 +138,7 @@ class AdvancedSettings(context: Context, fileName: String = "advanced") {
         onlyNewSongs = prefs.getBoolean(K_ONLY_NEW, defaults.onlyNewSongs),
         parallelChunks = prefs.getBoolean(K_PARALLEL, defaults.parallelChunks),
         updateCheck = prefs.getBoolean(K_UPDATES, defaults.updateCheck),
+        autoInstall = prefs.getBoolean(K_AUTO_INSTALL, defaults.autoInstall),
         subtitles = prefs.getBoolean(K_SUBTITLES, defaults.subtitles),
         lyrics = prefs.getBoolean(K_LYRICS, defaults.lyrics),
         quickShare = prefs.getBoolean(K_QUICK_SHARE, defaults.quickShare),
@@ -147,6 +155,7 @@ class AdvancedSettings(context: Context, fileName: String = "advanced") {
         const val K_ONLY_NEW = "only_new_songs"
         const val K_PARALLEL = "parallel_chunks"
         const val K_UPDATES = "update_check"
+        const val K_AUTO_INSTALL = "auto_install"
         const val K_SUBTITLES = "subtitles"
         const val K_LYRICS = "lyrics"
         const val K_QUICK_SHARE = "quick_share"

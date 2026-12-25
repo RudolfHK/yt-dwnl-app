@@ -13,7 +13,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Subtitles for videos and lyrics for music: off until the user turns them on, and stored like every other setting. */
+/**
+ * Subtitles for videos, lyrics for music and automatic updates: off until the user turns them on,
+ * and stored like every other setting.
+ */
 @RunWith(AndroidJUnit4::class)
 class SettingsOnDeviceTest {
 
@@ -46,6 +49,22 @@ class SettingsOnDeviceTest {
 
         reopened.reset()
         assertFalse(AdvancedSettings(context, file).current.lyrics)
+    }
+
+    @Test fun automaticInstallsAreOffUntilTurnedOnAndNeedTheCheck() {
+        val fresh = AdvancedSettings(context, file).current
+        assertTrue(fresh.updateCheck)
+        assertFalse(fresh.autoInstall)
+        assertFalse(fresh.installsAutomatically)
+
+        AdvancedSettings(context, file).update { it.copy(autoInstall = true) }
+        val reopened = AdvancedSettings(context, file)
+        assertTrue("stays on after a restart", reopened.current.installsAutomatically)
+        assertEquals(1, reopened.current.changedCount)
+
+        reopened.update { it.copy(updateCheck = false) }
+        assertTrue("the choice is kept", reopened.current.autoInstall)
+        assertFalse("but nothing installs without the check", reopened.current.installsAutomatically)
     }
 
     @Test fun anEarlierSubtitlesChoiceIsKept() {

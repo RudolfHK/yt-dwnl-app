@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
@@ -41,10 +43,19 @@ sealed interface InstallState {
     data class Failed(val message: String, val differentKey: Boolean = false) : InstallState
 }
 
+/** A background download, ready for Android or not usable on this phone. */
+internal sealed interface Prepared {
+    data class Ready(val file: File) : Prepared
+    data class Unusable(val reason: String) : Prepared
+}
+
 /**
  * Downloads a release's APK, checks it, and hands it to Android's package installer. Android shows
  * its own confirmation and refuses anything not signed like the installed app. [ApkCheck] says so
  * beforehand in plain words. One update at a time. The state survives the activity, not the process.
+ *
+ * The update card uses [start]. "Install updates automatically" uses [prepare] and
+ * [installAutomatically], which leave the card alone. Android reports those to [AutoUpdates].
  */
 class AppUpdater(context: Context, http: OkHttpClient, private val scope: CoroutineScope) {
     private val app = context.applicationContext
@@ -61,6 +72,16 @@ class AppUpdater(context: Context, http: OkHttpClient, private val scope: Corout
     private var job: Job? = null
     private var ready: File? = null
 
+    /** The card and the background job never download or install at the same time. */
+    private val lock = Mutex()
+
+    /** The card is downloading, waits for the permission or for Android's dialog. */
+    val inUse: Boolean
+        get() = when (_state.value) {
+            InstallState.Idle, is InstallState.Failed -> false
+            else -> true
+        }
+
     /** Old downloads go once their version is installed. */
     fun cleanUp(installedVersion: String) = scope.launch(Dispatchers.IO) { ApkDownloader.cleanUp(dir, installedVersion) }
 
@@ -70,23 +91,25 @@ class AppUpdater(context: Context, http: OkHttpClient, private val scope: Corout
         job = scope.launch {
             try {
                 _state.value = InstallState.Downloading(0, apk.sizeBytes.takeIf { it > 0 })
-                var shownPercent = -1
-                val file = downloader.download(apk, ApkDownloader.fileFor(dir, release)) { done, total ->
-                    val percent = if (total != null && total > 0) (done * 100 / total).toInt() else (done / 500_000).toInt()
-                    if (percent != shownPercent) {
-                        shownPercent = percent
-                        _state.value = InstallState.Downloading(done, total)
+                lock.withLock {
+                    var shownPercent = -1
+                    val file = downloader.download(apk, ApkDownloader.fileFor(dir, release)) { done, total ->
+                        val percent = if (total != null && total > 0) (done * 100 / total).toInt() else (done / 500_000).toInt()
+                        if (percent != shownPercent) {
+                            shownPercent = percent
+                            _state.value = InstallState.Downloading(done, total)
+                        }
                     }
+                    _state.value = InstallState.Checking
+                    val problem = withContext(Dispatchers.IO) { ApkCheck.problem(app, file) }
+                    if (problem != null) {
+                        if (problem.differentKey) file.delete()
+                        _state.value = InstallState.Failed(problem.message, problem.differentKey)
+                        return@launch
+                    }
+                    ready = file
+                    if (app.packageManager.canRequestPackageInstalls()) install(file) else _state.value = InstallState.NeedsPermission
                 }
-                _state.value = InstallState.Checking
-                val problem = withContext(Dispatchers.IO) { ApkCheck.problem(app, file) }
-                if (problem != null) {
-                    if (problem.differentKey) file.delete()
-                    _state.value = InstallState.Failed(problem.message, problem.differentKey)
-                    return@launch
-                }
-                ready = file
-                if (app.packageManager.canRequestPackageInstalls()) install(file) else _state.value = InstallState.NeedsPermission
             } catch (e: CancellationException) {
                 _state.value = InstallState.Idle
                 throw e
@@ -116,6 +139,31 @@ class AppUpdater(context: Context, http: OkHttpClient, private val scope: Corout
         _confirmation.value = null
     }
 
+    /**
+     * Downloads and checks [release] for the background job (a checked earlier download is used
+     * again). Throws [UpdateDownloadException] when the download fails.
+     */
+    internal suspend fun prepare(release: Release): Prepared = lock.withLock {
+        val apk = release.apk ?: return@withLock Prepared.Unusable("The release has no APK.")
+        val file = downloader.download(apk, ApkDownloader.fileFor(dir, release))
+        val problem = withContext(Dispatchers.IO) { ApkCheck.problem(app, file) }
+        if (problem?.differentKey == true) file.delete()
+        if (problem != null) Prepared.Unusable(problem.message) else Prepared.Ready(file)
+    }
+
+    /**
+     * Hands a prepared update to Android for the background job. [silent]: without Android's dialog
+     * (Android 12 and newer). Throws what the package installer throws.
+     */
+    internal suspend fun installAutomatically(file: File, release: Release, silent: Boolean) = lock.withLock {
+        withContext(Dispatchers.IO) {
+            // An earlier one may still wait for a tap that never came. Its notification is replaced too.
+            val installer = app.packageManager.packageInstaller
+            installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+            commit(file, automatic = release.tag, silent = silent)
+        }
+    }
+
     private suspend fun install(file: File) {
         _state.value = InstallState.WaitingForAndroid
         try {
@@ -129,20 +177,17 @@ class AppUpdater(context: Context, http: OkHttpClient, private val scope: Corout
         }
     }
 
-    private fun commit(file: File) {
+    /** [automatic]: the release tag when the background job installs, so the answer goes there. */
+    private fun commit(file: File, automatic: String? = null, silent: Boolean = false) {
         val installer = app.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(app.packageName)
-            setSize(file.length())
-            setInstallReason(PackageManager.INSTALL_REASON_USER)
-        }
-        val id = installer.createSession(params)
+        val id = installer.createSession(sessionParams(app, file.length(), silent))
         installer.openSession(id).use { session ->
             session.openWrite("MediaKeep.apk", 0, file.length()).use { out ->
                 file.inputStream().use { it.copyTo(out) }
                 session.fsync(out)
             }
             val status = Intent(app, UpdateInstallReceiver::class.java).setPackage(app.packageName)
+            if (automatic != null) status.putExtra(EXTRA_AUTOMATIC, automatic)
             // Mutable: the installer adds the result to it. Explicit, so nobody else can receive it.
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             session.commit(PendingIntent.getBroadcast(app, id, status, flags).intentSender)
@@ -168,6 +213,26 @@ class AppUpdater(context: Context, http: OkHttpClient, private val scope: Corout
                 _state.value = InstallState.Failed("Not enough free space to install the update.")
             else -> _state.value = InstallState.Failed("Android couldn't install the update" + (message?.let { ": $it" } ?: "."))
         }
+    }
+
+    companion object {
+        /** On the installer's answer: the background job installed this release tag. */
+        internal const val EXTRA_AUTOMATIC = "io.github.rudolfhk.audiosaver.update.AUTOMATIC"
+
+        /**
+         * An update of this app. [silent] on Android 12 and newer: no dialog, since the app updates
+         * itself and holds UPDATE_PACKAGES_WITHOUT_USER_ACTION. Android may still ask, for example
+         * before the user allowed "Install unknown apps" for Media Keep.
+         */
+        internal fun sessionParams(context: Context, size: Long, silent: Boolean) =
+            PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                setSize(size)
+                setInstallReason(PackageManager.INSTALL_REASON_USER)
+                if (silent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+            }
     }
 }
 

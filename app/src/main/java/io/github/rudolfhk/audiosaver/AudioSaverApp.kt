@@ -1,6 +1,8 @@
 package io.github.rudolfhk.audiosaver
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import io.github.rudolfhk.audiosaver.core.download.HttpAudioDownloader
 import io.github.rudolfhk.audiosaver.core.engine.ExtractionEngine
 import io.github.rudolfhk.audiosaver.core.history.HistoryLog
@@ -16,22 +18,27 @@ import io.github.rudolfhk.audiosaver.settings.AdvancedSettings
 import io.github.rudolfhk.audiosaver.ui.FormatChoice
 import io.github.rudolfhk.audiosaver.ui.FormatPreferences
 import io.github.rudolfhk.audiosaver.update.AppUpdater
+import io.github.rudolfhk.audiosaver.update.AutoUpdates
+import io.github.rudolfhk.audiosaver.update.UpdateJob
 import io.github.rudolfhk.audiosaver.update.UpdateManager
 import io.github.rudolfhk.audiosaver.download.MediaStoreAudioSink
 import io.github.rudolfhk.audiosaver.engine.newpipe.NewPipeExtractionEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class AudioSaverApp : Application() {
 
     /** Manual dependency wiring - the app is small enough not to need a DI framework. */
-    val controller: DownloadController by lazy {
+    private val controllerLazy = lazy {
         val http = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -52,6 +59,7 @@ class AudioSaverApp : Application() {
         val history = HistoryLog(File(filesDir, "history.jsonl")).also { log -> appScope.launch { log.load() } }
         DownloadController(engine, pipeline, BatchDownloader(pipeline), history, reviews, appScope)
     }
+    val controller: DownloadController by controllerLazy
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -74,12 +82,53 @@ class AudioSaverApp : Application() {
     }
 
     /** "Download and install". No overall time limit: the APK is large on a slow line. */
-    val updater: AppUpdater by lazy {
+    private val updaterLazy = lazy {
         val http = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
         AppUpdater(this, http, appScope).also { it.cleanUp(installedVersion) }
+    }
+    val updater: AppUpdater by updaterLazy
+
+    /** "Install updates automatically", run by [UpdateJob]. */
+    val autoUpdates: AutoUpdates by lazy { AutoUpdates(this, settings, updates, { updater }, ::isBusy, installedVersion, appScope) }
+
+    /** Screens of this app that are visible right now (the share sheet counts too). */
+    private val startedActivities = AtomicInteger()
+
+    /** Installing an update now would end what the user is doing. */
+    private fun isBusy(): Boolean = startedActivities.get() > 0 ||
+        (controllerLazy.isInitialized() && controller.isBusy) ||
+        (updaterLazy.isInitialized() && updater.inUse)
+
+    override fun onCreate() {
+        super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                startedActivities.incrementAndGet()
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                startedActivities.decrementAndGet()
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+        // The background job follows the setting. Every start of the app checks it is there, which
+        // also brings it back after an update or after "Force stop".
+        appScope.launch {
+            var wasOn: Boolean? = null
+            settings.settings.map { it.installsAutomatically }.distinctUntilChanged().collect { on ->
+                UpdateJob.sync(this@AudioSaverApp, on)
+                if (wasOn == true && !on) autoUpdates.forget()
+                wasOn = on
+            }
+        }
     }
 }
 

@@ -31,6 +31,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -60,6 +62,9 @@ fun SettingsScreen(
     onChange: ((Settings) -> Settings) -> Unit,
     onReset: () -> Unit,
     onClose: () -> Unit,
+    /** Android 12 and newer, and "Install unknown apps" isn't allowed for Media Keep yet. */
+    needsInstallPermission: Boolean = false,
+    onAllowInstalls: () -> Unit = {},
 ) {
     val defaults = Settings()
     val changed = settings != defaults
@@ -141,6 +146,15 @@ fun SettingsScreen(
                         Toggle(R.string.settings_parallel, R.string.settings_parallel_hint, settings.parallelChunks, defaults.parallelChunks) { v -> onChange { it.copy(parallelChunks = v) } }
                         Divider()
                         Toggle(R.string.settings_updates, R.string.settings_updates_hint, settings.updateCheck, defaults.updateCheck) { v -> onChange { it.copy(updateCheck = v) } }
+                        Divider()
+                        Toggle(
+                            R.string.settings_auto_install,
+                            if (settings.updateCheck) R.string.settings_auto_install_hint else R.string.settings_auto_install_needs_check,
+                            settings.autoInstall,
+                            defaults.autoInstall,
+                            enabled = settings.updateCheck,
+                        ) { v -> onChange { it.copy(autoInstall = v) } }
+                        if (settings.installsAutomatically && needsInstallPermission) InstallPermissionRow(onAllowInstalls)
                     }
                 }
                 item {
@@ -228,27 +242,61 @@ private fun FormatPicker(selected: AudioFormat, onSelect: (AudioFormat) -> Unit)
 @Composable
 private fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
-/** A switch row. When it differs from the default, the row is tinted and marked "Changed". */
+/**
+ * A switch row. When it differs from the default, the row is tinted and marked "Changed".
+ * [enabled] false: greyed out, it keeps its value until the setting it needs is on again.
+ */
 @Composable
-private fun Toggle(@StringRes title: Int, @StringRes hint: Int, checked: Boolean, default: Boolean, onChange: (Boolean) -> Unit) {
+private fun Toggle(
+    @StringRes title: Int,
+    @StringRes hint: Int,
+    checked: Boolean,
+    default: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
     val changed = checked != default
     Row(
         Modifier
             .fillMaxWidth()
             .background(if (changed) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).alpha(if (enabled) 1f else 0.6f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
                 if (changed) ChangedBadge()
             }
             Text(stringResource(hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/**
+ * Below "Install updates automatically" until Android allows Media Keep to install its updates.
+ * Tinted like the switch above it, which is on and so differs from the default.
+ */
+@Composable
+private fun InstallPermissionRow(onAllow: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+            .padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.settings_auto_install_permission),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onAllow) { Text(stringResource(R.string.update_allow)) }
     }
 }
 
@@ -268,7 +316,9 @@ private fun ChangedBadge() {
 @Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun PreviewSettings() {
-    AudioSaverTheme { SettingsScreen(Settings(audioFormat = AudioFormat.OPUS, replayGain = true), "1.0 · NewPipeExtractor 87dea8c", {}, {}, {}) }
+    AudioSaverTheme {
+        SettingsScreen(Settings(audioFormat = AudioFormat.OPUS, replayGain = true, autoInstall = true), "1.0 · NewPipeExtractor 87dea8c", {}, {}, {}, needsInstallPermission = true)
+    }
 }
 
 @Preview(showBackground = true, heightDp = 1500, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)

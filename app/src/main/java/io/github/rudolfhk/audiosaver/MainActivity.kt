@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
     }
     private var askedForNotifications = false
 
+    /** For "Install updates automatically": Android 12 and newer still wait for "Install unknown apps". */
+    private var needsInstallPermission by mutableStateOf(false)
+
     private val actions = object : MainActions {
         override fun onInputChanged(text: String) = viewModel.onInputChanged(text)
         override fun onDownload() = onDownloadClicked()
@@ -285,6 +288,8 @@ class MainActivity : ComponentActivity() {
                                     onChange = viewModel::changeSettings,
                                     onReset = viewModel::resetSettings,
                                     onClose = { showSettings = false },
+                                    needsInstallPermission = needsInstallPermission,
+                                    onAllowInstalls = actions::onAllowInstalls,
                                 )
                             }
                             twoPane -> Row(Modifier.fillMaxSize()) {
@@ -325,6 +330,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Back from "Install unknown apps": the update goes on if the user allowed it.
         audioSaverApp.updater.onPermissionScreenClosed()
+        needsInstallPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !packageManager.canRequestPackageInstalls()
     }
 
     override fun onNewIntent(intent: Intent) {

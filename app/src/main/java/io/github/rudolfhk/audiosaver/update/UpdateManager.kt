@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
 
 /**
@@ -38,24 +39,30 @@ class UpdateManager(
     private val _dismissedKey = MutableStateFlow(prefs.getString(K_DISMISSED, null))
     val dismissedKey: StateFlow<String?> = _dismissedKey.asStateFlow()
 
-    @Volatile private var running = false
+    private val checking = Mutex()
+
+    private fun isDue(now: Long) = UpdateChecker.isDue(prefs.getLong(K_LAST, 0), now)
 
     fun checkIfDue(enabled: Boolean, now: Long = System.currentTimeMillis()) {
-        if (!enabled || running || !UpdateChecker.isDue(prefs.getLong(K_LAST, 0), now)) return
-        running = true
-        scope.launch {
-            try {
-                val result = checker.check()
-                save(result, now)
-                _status.value = result
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Offline or GitHub unhappy: keep the last answer and try again in an hour or so.
-                prefs.edit { putLong(K_LAST, now - UpdateChecker.INTERVAL_MS + RETRY_MS) }
-            } finally {
-                running = false
-            }
+        if (!enabled || checking.isLocked || !isDue(now)) return
+        scope.launch { refreshIfDue(now) }
+    }
+
+    /** The same check, returning once it is done (for the background job). One at a time. */
+    suspend fun refreshIfDue(now: Long = System.currentTimeMillis()) {
+        if (!checking.tryLock()) return
+        try {
+            if (!isDue(now)) return
+            val result = checker.check()
+            save(result, now)
+            _status.value = result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline or GitHub unhappy: keep the last answer and try again in an hour or so.
+            prefs.edit { putLong(K_LAST, now - UpdateChecker.INTERVAL_MS + RETRY_MS) }
+        } finally {
+            checking.unlock()
         }
     }
 
