@@ -1,0 +1,50 @@
+name: Update test
+
+# Does an installed release update itself? Installs the release before the latest one on an emulator,
+# with automatic updates on, and checks that it becomes the latest: the real APKs, GitHub and
+# Android's own installer. Run it by hand after a release.
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/update-test.yml", "scripts/update_test.sh"]
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api-level: 35, scenarios: "asked-12h-ago asked-25h-ago no-permission" }
+          - { api-level: 31, scenarios: "asked-25h-ago" }
+          - { api-level: 34, scenarios: "asked-25h-ago" }
+          - { api-level: 36, scenarios: "asked-25h-ago" }
+          - { api-level: 35, scenarios: "by-itself" }
+    name: Android API ${{ matrix.api-level }} (${{ matrix.scenarios }})
+    steps:
+      - uses: actions/checkout@v6
+      - name: The two newest releases
+        id: releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t tags < <(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[] | select(.draft or .prerelease | not)][0:2][].tag_name')
+          if [ "${#tags[@]}" -lt 2 ]; then echo "::error title=Update test::It needs two releases."; exit 1; fi
+          gh release download "${tags[1]}" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --output old.apk
+          echo "old=${tags[1]#v}" >> "$GITHUB_OUTPUT"
+          echo "new=${tags[0]#v}" >> "$GITHUB_OUTPUT"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: ${{ steps.releases.outputs.old }} becomes ${{ steps.releases.outputs.new }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: default
+          arch: x86_64
+          script: bash scripts/update_test.sh old.apk ${{ steps.releases.outputs.new }} ${{ matrix.scenarios }}
