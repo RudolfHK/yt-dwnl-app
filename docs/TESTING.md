@@ -51,4 +51,4 @@ From the second release on:
 14. **Update card:** with the older release installed, publish the new one, then tap *Advanced settings > Check now*.
     *Download and install* keeps the history and settings.
 15. **Automatic update:** turn on *Install updates automatically*, tap *Allow* if it's there, and publish a release. Tap
-    *Check now*, close the app and stay on Wi-Fi. It installs after about 5 minutes. A notification says so.
+    *Check now*, close the app and stay on Wi-Fi. It installs within about 10 minutes. A notification says so.
