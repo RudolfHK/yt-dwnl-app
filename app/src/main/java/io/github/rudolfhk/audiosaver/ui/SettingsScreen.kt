@@ -50,6 +50,7 @@ import io.github.rudolfhk.audiosaver.R
 import io.github.rudolfhk.audiosaver.core.pipeline.AudioFormat
 import io.github.rudolfhk.audiosaver.engine.newpipe.NewPipeExtractionEngine
 import io.github.rudolfhk.audiosaver.settings.Settings
+import io.github.rudolfhk.audiosaver.update.CheckInfo
 
 /**
  * Everything optional lives here, so the main screen stays "paste, download". Settings are grouped
@@ -66,6 +67,11 @@ fun SettingsScreen(
     /** Android 12 and newer, and "Install unknown apps" isn't allowed for Media Keep yet. */
     needsInstallPermission: Boolean = false,
     onAllowInstalls: () -> Unit = {},
+    /** The last update check, the version it found, and what automatic updates do with it. */
+    check: CheckInfo = CheckInfo(),
+    newVersion: String? = null,
+    auto: AutoInstall = AutoInstall.OFF,
+    onCheckNow: () -> Unit = {},
 ) {
     val defaults = Settings()
     val changed = settings != defaults
@@ -147,6 +153,7 @@ fun SettingsScreen(
                         Toggle(R.string.settings_parallel, R.string.settings_parallel_hint, settings.parallelChunks, defaults.parallelChunks) { v -> onChange { it.copy(parallelChunks = v) } }
                         Divider()
                         Toggle(R.string.settings_updates, R.string.settings_updates_hint, settings.updateCheck, defaults.updateCheck) { v -> onChange { it.copy(updateCheck = v) } }
+                        if (settings.updateCheck) CheckRow(check, newVersion, auto, onCheckNow)
                         Divider()
                         Toggle(
                             R.string.settings_auto_install,
@@ -155,7 +162,13 @@ fun SettingsScreen(
                             defaults.autoInstall,
                             enabled = settings.updateCheck,
                         ) { v -> onChange { it.copy(autoInstall = v) } }
-                        if (settings.installsAutomatically && needsInstallPermission) InstallPermissionRow(onAllowInstalls)
+                        if (settings.installsAutomatically && needsInstallPermission) {
+                            // Tinted like the switch above it, which is on and so differs from the default.
+                            AllowInstallsRow(
+                                onAllowInstalls,
+                                Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)).padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
+                            )
+                        }
                     }
                 }
                 item {
@@ -277,27 +290,39 @@ private fun Toggle(
     }
 }
 
-/**
- * Below "Install updates automatically" until Android allows Media Keep to install its updates.
- * Tinted like the switch above it, which is on and so differs from the default.
- */
+/** Below "Check for updates": what the last check found and when, and a check by hand. */
 @Composable
-private fun InstallPermissionRow(onAllow: () -> Unit) {
+private fun CheckRow(check: CheckInfo, newVersion: String?, auto: AutoInstall, onCheckNow: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-            .padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            stringResource(R.string.settings_auto_install_permission),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onAllow) { Text(stringResource(R.string.update_allow)) }
+        Column(Modifier.weight(1f)) {
+            val found = when {
+                check.running -> stringResource(R.string.settings_check_running)
+                check.failed -> stringResource(R.string.settings_check_failed)
+                newVersion != null -> stringResource(R.string.settings_check_new, newVersion) + " " + stringResource(
+                    when (auto) {
+                        AutoInstall.SOON -> R.string.auto_install_soon
+                        AutoInstall.NOTIFICATION -> R.string.auto_install_notification
+                        // The row below "Install updates automatically" has the button for the permission.
+                        AutoInstall.NEEDS_PERMISSION, AutoInstall.DID_NOT_WORK, AutoInstall.OFF -> R.string.settings_check_by_hand
+                    },
+                )
+                check.answeredAt != null -> stringResource(R.string.settings_check_latest)
+                else -> stringResource(R.string.settings_check_never)
+            }
+            Text(found, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            check.answeredAt?.let {
+                Text(
+                    stringResource(R.string.settings_check_time, formatDate(it)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        TextButton(onClick = onCheckNow, enabled = !check.running) { Text(stringResource(R.string.settings_check_now)) }
     }
 }
 

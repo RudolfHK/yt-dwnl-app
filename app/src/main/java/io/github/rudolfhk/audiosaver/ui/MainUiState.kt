@@ -10,6 +10,7 @@ import io.github.rudolfhk.audiosaver.core.pipeline.AudioFormat
 import io.github.rudolfhk.audiosaver.core.pipeline.BatchState
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.SavedAudio
+import io.github.rudolfhk.audiosaver.core.update.BackgroundUpdate
 import io.github.rudolfhk.audiosaver.core.update.Release
 import io.github.rudolfhk.audiosaver.core.update.UpdateAdvice
 import io.github.rudolfhk.audiosaver.core.update.UpdateStatus
@@ -60,6 +61,10 @@ data class MainUiState(
     val advice: UpdateAdvice? = null,
     /** "Install updates automatically" is on. */
     val autoUpdates: Boolean = false,
+    /** The latest version of the app when this isn't it, also when the card was dismissed. */
+    val newVersion: Release? = null,
+    /** What automatic updates tried already. */
+    val handled: BackgroundUpdate.Handled? = null,
     /** "Download and install" of [update]'s app release. */
     val install: InstallState = InstallState.Idle,
     /** This build's version name, for the About dialog. */

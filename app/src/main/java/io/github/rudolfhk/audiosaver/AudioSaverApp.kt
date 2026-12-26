@@ -115,7 +115,9 @@ class AudioSaverApp : Application() {
             }
 
             override fun onActivityStopped(activity: Activity) {
-                startedActivities.decrementAndGet()
+                val open = startedActivities.decrementAndGet()
+                // Not when a screen is only built anew (rotation, another theme).
+                if (open == 0 && !activity.isChangingConfigurations) autoUpdates.onAppClosed()
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

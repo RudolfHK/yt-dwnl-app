@@ -17,6 +17,7 @@ import io.github.rudolfhk.audiosaver.core.pipeline.DownloadOptions
 import io.github.rudolfhk.audiosaver.core.pipeline.DownloadState
 import io.github.rudolfhk.audiosaver.core.pipeline.WorkQueue
 import io.github.rudolfhk.audiosaver.core.tag.TrackMetadata
+import io.github.rudolfhk.audiosaver.core.update.BackgroundUpdate
 import io.github.rudolfhk.audiosaver.core.update.OldExtractor
 import io.github.rudolfhk.audiosaver.core.update.Release
 import io.github.rudolfhk.audiosaver.core.update.UpdateAdvice
@@ -28,6 +29,7 @@ import io.github.rudolfhk.audiosaver.download.Work
 import io.github.rudolfhk.audiosaver.settings.AdvancedSettings
 import io.github.rudolfhk.audiosaver.settings.Settings
 import io.github.rudolfhk.audiosaver.update.AppUpdater
+import io.github.rudolfhk.audiosaver.update.CheckInfo
 import io.github.rudolfhk.audiosaver.update.InstallState
 import io.github.rudolfhk.audiosaver.update.UpdateManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +50,8 @@ class MainViewModel(
     private val advanced: AdvancedSettings,
     private val updates: UpdateManager,
     private val updater: AppUpdater,
+    /** The release automatic updates are done with (AutoUpdates.handled). */
+    private val handled: StateFlow<BackgroundUpdate.Handled?>,
 ) : ViewModel() {
 
     // ---------------------------------------------------------------- settings
@@ -59,7 +63,9 @@ class MainViewModel(
         advanced.update(change)
         val after = advanced.current
         if (before.updateCheck && !after.updateCheck) updates.clear()
-        if (!before.updateCheck && after.updateCheck) updates.checkIfDue(true)
+        // Whoever turns updates on wants to know now, not at the next regular check.
+        val turnedOn = !before.updateCheck || !before.autoInstall && after.autoInstall
+        if (after.updateCheck && turnedOn) updates.checkNow()
     }
 
     fun resetSettings() = changeSettings { Settings() }
@@ -154,13 +160,13 @@ class MainViewModel(
     }.distinctUntilChanged()
 
     init {
-        // Such an error is the moment to know whether there is a fix, not only once a day.
+        // Such an error is the moment to know whether there is a fix, not only every few hours.
         viewModelScope.launch {
-            extractorTrouble.filter { it }.collect { updates.checkIfDue(advanced.current.updateCheck, afterFailure = true) }
+            extractorTrouble.filter { it }.collect { updates.checkIfDue(advanced.current.updateCheck, soon = true) }
         }
     }
 
-    /** From the advice next to an error. The daily check is part of it: without it nothing is found. */
+    /** From the advice next to an error. The regular check is part of it: without it nothing is found. */
     fun turnOnAutoUpdates() = changeSettings { it.copy(updateCheck = true, autoInstall = true) }
 
     fun dismissUpdate(status: UpdateStatus) {
@@ -175,8 +181,12 @@ class MainViewModel(
 
     fun cancelInstall() = updater.cancel()
 
-    /** Called when the screen is shown; does nothing unless a day has passed. */
+    /** Called when the screen is shown. Does nothing when GitHub answered in the last few hours. */
     fun checkForUpdates() = updates.checkIfDue(advanced.current.updateCheck)
+
+    /** "Check now" in the settings, and what it says there. */
+    fun checkNow() = updates.checkNow()
+    val updateCheck: StateFlow<CheckInfo> = updates.check
 
     val appVersion: String get() = updates.build.appVersion
 
@@ -263,8 +273,14 @@ class MainViewModel(
     private val linkPart = combine(_input, parsed, target, _justThisSong, ::LinkPart)
     private val choicePart = combine(formats.audio, formats.video, formats.quality, advanced.settings, ::ChoicePart)
     private val extrasPart = combine(_trimStart, _trimEnd, alreadySaved, savedByVideo, ::ExtrasPart)
-    private data class UpdatePart(val status: UpdateStatus?, val advice: UpdateAdvice?, val install: InstallState)
-    private val updatePart = combine(update, advice, updater.state, ::UpdatePart)
+    private data class UpdatePart(
+        val card: UpdateStatus?,
+        val advice: UpdateAdvice?,
+        val install: InstallState,
+        val known: UpdateStatus?,
+        val handled: BackgroundUpdate.Handled?,
+    )
+    private val updatePart = combine(update, advice, updater.state, updates.status, handled, ::UpdatePart)
     private val workPart = combine(controller.state, list.state, controller.batch, queued, ::WorkPart)
 
     /** Everything the main screen shows, in one value. */
@@ -277,7 +293,7 @@ class MainViewModel(
             LinkPart(_input.value, parsed.value, target.value, _justThisSong.value),
             ChoicePart(formats.audio.value, formats.video.value, formats.quality.value, advanced.current),
             ExtrasPart(_trimStart.value, _trimEnd.value, null, emptyMap()),
-            UpdatePart(null, null, updater.state.value),
+            UpdatePart(null, null, updater.state.value, null, handled.value),
             WorkPart(controller.state.value, list.state.value, controller.batch.value, queued.value),
         ),
     )
@@ -298,10 +314,12 @@ class MainViewModel(
         trimEnabled = choice.settings.manualTrim,
         trimStart = extras.trimStart,
         trimEnd = extras.trimEnd,
-        update = upd.status,
-        updateSummary = upd.status?.summary(updates.build),
+        update = upd.card,
+        updateSummary = upd.card?.summary(updates.build),
         advice = upd.advice,
         autoUpdates = choice.settings.installsAutomatically,
+        newVersion = upd.known?.appUpdate?.takeIf { choice.settings.updateCheck },
+        handled = upd.handled,
         install = upd.install,
         appVersion = updates.build.appVersion,
         savedByVideo = extras.savedByVideo,

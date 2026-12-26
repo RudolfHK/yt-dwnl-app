@@ -48,8 +48,7 @@ On a phone, with something you may download, such as Blender's *Big Buck Bunny* 
 
 From the second release on:
 
-14. **Update card:** with the older release installed, publish the new one, then turn *Check for updates* off and on
-    (the app asks GitHub only once a day). *Download and install* keeps the history and settings.
-15. **Automatic update:** turn on *Install updates automatically*, then close the app and stay on Wi-Fi. It installs
-    within a few hours, or right away with
-    `adb shell cmd jobscheduler run -f io.github.rudolfhk.audiosaver 1`.
+14. **Update card:** with the older release installed, publish the new one, then tap *Advanced settings > Check now*.
+    *Download and install* keeps the history and settings.
+15. **Automatic update:** turn on *Install updates automatically*, tap *Allow* if it's there, and publish a release. Tap
+    *Check now*, close the app and stay on Wi-Fi. It installs after about 5 minutes. A notification says so.

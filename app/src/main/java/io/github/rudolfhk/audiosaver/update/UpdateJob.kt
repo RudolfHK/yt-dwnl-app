@@ -8,64 +8,76 @@ import android.content.ComponentName
 import android.content.Context
 import io.github.rudolfhk.audiosaver.audioSaverApp
 import kotlinx.coroutines.Job
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The background job behind "Install updates automatically": every 6 hours or so, only on Wi-Fi
- * (unmetered), with enough battery and storage. It survives reboots. The check itself still runs
- * once a day at most, so most runs only read what the last check found.
+ * (unmetered), with enough battery and storage. It survives reboots. When the app already knows of
+ * a new version, closing the app starts an extra run ([soon]).
  */
 object UpdateJob {
     const val ID = 1
+    const val SOON_ID = 2
     private const val PERIOD_MS = 6L * 60 * 60 * 1000
+
+    /** Long enough to fetch a link from another app and come back without being interrupted. */
+    private const val SOON_MS = 5L * 60 * 1000
 
     /** While the user is busy: again after 15 minutes, then 30, 45 and so on. */
     private const val RETRY_MS = 15L * 60 * 1000
 
     /**
      * On: the job exists (an existing one is kept, so its timing doesn't start over). Off: it's gone.
-     * Returns whether that worked. Android refusing the job must never end the app.
+     * Returns whether that worked.
      */
-    fun sync(context: Context, on: Boolean, id: Int = ID): Boolean {
-        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return false
-        return try {
-            if (!on) {
-                scheduler.cancel(id)
-                true
-            } else {
-                val pending = scheduler.getPendingJob(id)
-                (pending != null && pending.intervalMillis == PERIOD_MS) ||
-                    scheduler.schedule(info(context, id)) == JobScheduler.RESULT_SUCCESS
-            }
-        } catch (e: RuntimeException) {
-            // A missing permission (Android 14 wants ACCESS_NETWORK_STATE for the Wi-Fi condition)
-            // or a broken manifest. The device tests catch that. Users mustn't get a crash for it.
-            false
+    fun sync(context: Context, on: Boolean, id: Int = ID, soonId: Int = SOON_ID): Boolean = ask(context) { scheduler ->
+        if (!on) {
+            scheduler.cancel(id)
+            scheduler.cancel(soonId)
+            true
+        } else {
+            val pending = scheduler.getPendingJob(id)
+            (pending != null && pending.intervalMillis == PERIOD_MS) || scheduler.schedule(info(context, id)) == JobScheduler.RESULT_SUCCESS
         }
     }
 
-    internal fun info(context: Context, id: Int = ID): JobInfo =
-        JobInfo.Builder(id, ComponentName(context, UpdateJobService::class.java))
-            .setPeriodic(PERIOD_MS)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
-            .setRequiresBatteryNotLow(true)
-            .setRequiresStorageNotLow(true)
-            .setBackoffCriteria(RETRY_MS, JobInfo.BACKOFF_POLICY_LINEAR)
-            .setPersisted(true)
-            .build()
+    /** One extra run in a few minutes, on the same conditions. Called again, the time starts over. */
+    fun soon(context: Context, id: Int = SOON_ID): Boolean =
+        ask(context) { it.schedule(soonInfo(context, id)) == JobScheduler.RESULT_SUCCESS }
+
+    /** Android refusing a job must never end the app. */
+    private fun ask(context: Context, action: (JobScheduler) -> Boolean): Boolean = try {
+        context.getSystemService(JobScheduler::class.java)?.let(action) ?: false
+    } catch (e: RuntimeException) {
+        // A missing permission (Android 14 wants ACCESS_NETWORK_STATE for the Wi-Fi condition) or a
+        // broken manifest. The device tests catch that.
+        false
+    }
+
+    internal fun info(context: Context, id: Int = ID): JobInfo = conditions(context, id).setPeriodic(PERIOD_MS).build()
+
+    internal fun soonInfo(context: Context, id: Int = SOON_ID): JobInfo = conditions(context, id).setMinimumLatency(SOON_MS).build()
+
+    private fun conditions(context: Context, id: Int) = JobInfo.Builder(id, ComponentName(context, UpdateJobService::class.java))
+        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+        .setRequiresBatteryNotLow(true)
+        .setRequiresStorageNotLow(true)
+        .setBackoffCriteria(RETRY_MS, JobInfo.BACKOFF_POLICY_LINEAR)
+        .setPersisted(true)
 }
 
-/** Android starts this for [UpdateJob]. The work runs in [AutoUpdates]. */
+/** Android starts this for both jobs of [UpdateJob]. The work runs in [AutoUpdates]. */
 class UpdateJobService : JobService() {
-    private var work: Job? = null
+    private val work = ConcurrentHashMap<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
-        work = audioSaverApp.autoUpdates.start { again -> jobFinished(params, again) }
+        work[params.jobId] = audioSaverApp.autoUpdates.start { again -> jobFinished(params, again) }
         return true
     }
 
     /** Android ends it early (Wi-Fi gone, say): stop, and run again later. */
     override fun onStopJob(params: JobParameters): Boolean {
-        work?.cancel()
+        work.remove(params.jobId)?.cancel()
         return true
     }
 }

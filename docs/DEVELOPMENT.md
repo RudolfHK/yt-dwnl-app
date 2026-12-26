@@ -93,6 +93,7 @@ grep -cE '^[HSP]*Lio/github/rudolfhk' /tmp/prof/dump.txt
 | `build.yml` | every push | Unit tests, lint, the debug APK (artifact `audiosaver-debug-apk`), device tests on Android 10 and 15 |
 | `daily.yml` | every day, once turned on | Tests against the real YouTube, extractor updates, automatic releases |
 | `release.yml` | by hand, on a version tag, or from `daily.yml` | A signed release |
+| `update-test.yml` | by hand, and when the updater changes | An installed version updates itself on an emulator |
 
 Third-party actions are pinned to a commit, because a tag can be moved to other code. To update one, change the commit
 and the version next to it. Jobs that hold the release key or may write to the repository don't use any.

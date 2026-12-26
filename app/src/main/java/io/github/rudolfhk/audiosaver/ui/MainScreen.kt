@@ -73,12 +73,14 @@ fun MainScreen(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val auto = state.autoInstall(needsInstallPermission)
     val offer = state.advice?.let { advice ->
         // The update card at the top shows how the installation goes.
         val installable = advice.release?.takeIf { it.apk != null && (state.install is InstallState.Idle || state.install is InstallState.Failed) }
         UpdateOffer(
             advice,
             state.autoUpdates,
+            auto,
             needsInstallPermission,
             onTurnOn = actions::onTurnOnAutoUpdates,
             onAllow = actions::onAllowInstalls,
@@ -167,7 +169,7 @@ fun MainScreen(
 
             val update = state.update
             if (update != null && state.updateSummary != null) {
-                item { UpdateCard(update, state.updateSummary, state.install, actions) }
+                item { UpdateCard(update, state.updateSummary, state.install, auto, actions) }
             }
 
             item {

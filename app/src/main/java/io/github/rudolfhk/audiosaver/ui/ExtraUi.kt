@@ -4,6 +4,8 @@ import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -162,8 +164,9 @@ internal fun TagReviewDialog(proposal: TagProposal, onSave: (TrackMetadata) -> U
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UpdateCard(status: UpdateStatus, summary: String, install: InstallState, actions: MainActions) {
+internal fun UpdateCard(status: UpdateStatus, summary: String, install: InstallState, auto: AutoInstall, actions: MainActions) {
     val onCard = MaterialTheme.colorScheme.onSecondaryContainer
     val app = status.appUpdate?.takeIf { it.apk != null }
     Card(
@@ -173,8 +176,12 @@ internal fun UpdateCard(status: UpdateStatus, summary: String, install: InstallS
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.update_title), style = MaterialTheme.typography.titleSmall, color = onCard)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = onCard)
-            if (app != null) InstallProgress(install, onCard)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (app != null) {
+                InstallProgress(install, onCard)
+                if (install is InstallState.Idle) AutoInstallHint(auto, actions::onAllowInstalls)
+            }
+            // Wraps: three buttons don't fit next to each other on most phones.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 when {
                     app == null -> Unit
                     install is InstallState.Idle -> Button(onClick = { actions.onInstallUpdate(app) }) { Text(stringResource(R.string.update_install)) }

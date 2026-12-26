@@ -63,6 +63,7 @@ import io.github.rudolfhk.audiosaver.ui.MenuEntry
 import io.github.rudolfhk.audiosaver.ui.SettingsScreen
 import io.github.rudolfhk.audiosaver.ui.TWO_PANE_MIN_WIDTH
 import io.github.rudolfhk.audiosaver.ui.TagReviewDialog
+import io.github.rudolfhk.audiosaver.ui.autoInstall
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,7 +74,7 @@ class MainActivity : ThemedActivity() {
         viewModelFactory {
             initializer {
                 val app = audioSaverApp
-                MainViewModel(app.controller, app.formats, app.settings, app.updates, app.updater)
+                MainViewModel(app.controller, app.formats, app.settings, app.updates, app.updater, app.autoUpdates.handled)
             }
         }
     }
@@ -226,6 +227,7 @@ class MainActivity : ThemedActivity() {
             val pendingReview by viewModel.pendingReview.collectAsStateWithLifecycle()
             val duplicate by viewModel.duplicate.collectAsStateWithLifecycle()
             val theme by audioSaverApp.theme.mode.collectAsStateWithLifecycle()
+            val updateCheck by viewModel.updateCheck.collectAsStateWithLifecycle()
             var showHistory by rememberSaveable { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showHelp by rememberSaveable { mutableStateOf(false) }
@@ -303,6 +305,10 @@ class MainActivity : ThemedActivity() {
                                     onClose = { showSettings = false },
                                     needsInstallPermission = needsInstallPermission,
                                     onAllowInstalls = actions::onAllowInstalls,
+                                    check = updateCheck,
+                                    newVersion = mainState.newVersion?.tag?.removePrefix("v"),
+                                    auto = mainState.autoInstall(needsInstallPermission),
+                                    onCheckNow = viewModel::checkNow,
                                 )
                             }
                             twoPane -> Row(Modifier.fillMaxSize()) {

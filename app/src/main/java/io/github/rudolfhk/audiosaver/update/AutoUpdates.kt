@@ -14,13 +14,19 @@ import io.github.rudolfhk.audiosaver.settings.AdvancedSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * "Install updates automatically", the background side. [UpdateJob] starts a run a few times a day
- * on Wi-Fi. A run checks for a release when a check is due and hands a new one to Android: on
- * Android 12 and newer without its dialog, otherwise the dialog opens from a notification. Never
- * while a download runs or a Media Keep screen is open ([busy]). The decisions: [BackgroundUpdate].
+ * on Wi-Fi, and soon after the app was closed when a new version is known already. A run asks GitHub
+ * and hands a new release to Android: on Android 12 and newer without its dialog, otherwise the
+ * dialog opens from a notification. Never while a download runs or a Media Keep screen is open
+ * ([busy]). The decisions: [BackgroundUpdate].
  */
 class AutoUpdates internal constructor(
     context: Context,
@@ -30,10 +36,22 @@ class AutoUpdates internal constructor(
     private val busy: () -> Boolean,
     private val installedVersion: String,
     private val scope: CoroutineScope,
+    /** Only changed by tests. */
+    fileName: String = "auto_updates",
 ) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("auto_updates", Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences(fileName, Context.MODE_PRIVATE)
     private val notifications by lazy { UpdateNotifications(app) }
+
+    /** The two jobs never work on the same release at the same time. */
+    private val running = Mutex()
+
+    private val _handled = MutableStateFlow(
+        prefs.getString(K_HANDLED, null)?.let { BackgroundUpdate.Handled(it, prefs.getBoolean(K_HANDLED_PERMITTED, true)) },
+    )
+
+    /** The release that was handed to Android already. Still not installed? Then it needs the user. */
+    val handled: StateFlow<BackgroundUpdate.Handled?> = _handled.asStateFlow()
 
     /** One run for [UpdateJobService], then [done] (true: again soon). Not called when cancelled. */
     fun start(done: (again: Boolean) -> Unit): Job = scope.launch {
@@ -48,17 +66,24 @@ class AutoUpdates internal constructor(
         done(again)
     }
 
-    internal suspend fun run(): Boolean {
-        val enabled = settings.current.installsAutomatically
-        if (enabled) updates.refreshIfDue()
-        val facts = BackgroundUpdate.Facts(
-            enabled = enabled,
-            release = updates.status.value?.appUpdate,
-            handled = prefs.getString(K_HANDLED, null),
-            busy = busy(),
-            silent = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-        )
-        return when (val step = BackgroundUpdate.next(facts)) {
+    private fun facts(busy: Boolean) = BackgroundUpdate.Facts(
+        enabled = settings.current.installsAutomatically,
+        release = updates.status.value?.appUpdate,
+        handled = _handled.value,
+        permitted = app.packageManager.canRequestPackageInstalls(),
+        busy = busy,
+        silent = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    )
+
+    /** The last screen was closed. A version that is known already doesn't have to wait for the next regular run. */
+    fun onAppClosed() {
+        scope.launch { if (BackgroundUpdate.next(facts(busy = false)) is BackgroundUpdate.Step.Install) UpdateJob.soon(app) }
+    }
+
+    internal suspend fun run(): Boolean = running.withLock {
+        // Every run asks, so a new version arrives within hours, not days.
+        if (settings.current.installsAutomatically) updates.refreshIfDue(soon = true)
+        when (val step = BackgroundUpdate.next(facts(busy()))) {
             BackgroundUpdate.Step.Stop -> {
                 UpdateJob.sync(app, false)
                 false
@@ -130,9 +155,19 @@ class AutoUpdates internal constructor(
     }
 
     /** The setting went off. Turned on again, every release counts again. */
-    fun forget() = prefs.edit { clear() }
+    fun forget() {
+        _handled.value = null
+        prefs.edit { clear() }
+    }
 
-    private fun handled(release: Release) = prefs.edit(commit = true) { putString(K_HANDLED, release.tag) }
+    private fun handled(release: Release) {
+        val done = BackgroundUpdate.Handled(release.tag, app.packageManager.canRequestPackageInstalls())
+        _handled.value = done
+        prefs.edit(commit = true) {
+            putString(K_HANDLED, done.tag)
+            putBoolean(K_HANDLED_PERMITTED, done.permitted)
+        }
+    }
 
     private fun forgetInstalling() = prefs.edit {
         remove(K_INSTALLING)
@@ -141,6 +176,7 @@ class AutoUpdates internal constructor(
 
     private companion object {
         const val K_HANDLED = "handled"
+        const val K_HANDLED_PERMITTED = "handled_permitted"
         const val K_INSTALLING = "installing"
         const val K_INSTALLING_AT = "installing_at"
 

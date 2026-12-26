@@ -1,29 +1,67 @@
 name: Update test
 
-# Does an installed release update itself? Installs the release before the latest one on an emulator,
-# with automatic updates on, and checks that it becomes the latest: the real APKs, GitHub and
-# Android's own installer. Run it by hand after a release.
+# Can an installed version update itself? A broken updater can't be repaired from afar, so this runs
+# the whole way on an emulator: Android's own background jobs, download, checks and installer.
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/update-test.yml", "scripts/update_test.sh"]
+    paths:
+      - ".github/workflows/update-test.yml"
+      - "scripts/update_test.sh"
+      - "scripts/fake_github.py"
+      - "app/src/main/java/io/github/rudolfhk/audiosaver/update/**"
+      - "core/src/main/kotlin/io/github/rudolfhk/audiosaver/core/update/**"
 
 jobs:
-  update:
+  # Two builds of this commit, signed with a debug key, and a stand-in for GitHub.
+  this-code:
+    name: This code updates itself
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: gradle
+      - name: Build versions 9.9.1 and 9.9.2
+        run: |
+          for version in 9.9.1 9.9.2; do
+            AUDIOSAVER_VERSION_NAME=$version ./gradlew :app:assembleRelease --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk "$version.apk"
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Android 13: the newest one that takes a test certificate as a plain file.
+      - name: 9.9.1 becomes 9.9.2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          NEW_APK: 9.9.2.apk
+        with:
+          api-level: 33
+          target: default
+          arch: x86_64
+          script: bash scripts/update_test.sh 9.9.1.apk 9.9.2 released-later permission-later after-closing
+
+  # The two newest releases as published: the real APKs, the real key, the real GitHub.
+  releases:
+    if: github.event_name == 'workflow_dispatch'
+    name: The last release updates itself (Android API ${{ matrix.api-level }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { api-level: 35, scenarios: "asked-12h-ago asked-25h-ago no-permission" }
-          - { api-level: 31, scenarios: "asked-25h-ago" }
-          - { api-level: 34, scenarios: "asked-25h-ago" }
-          - { api-level: 36, scenarios: "asked-25h-ago" }
-          - { api-level: 35, scenarios: "by-itself" }
-    name: Android API ${{ matrix.api-level }} (${{ matrix.scenarios }})
+        api-level: [31, 34, 36]
     steps:
       - uses: actions/checkout@v6
       - name: The two newest releases
@@ -47,4 +85,4 @@ jobs:
           api-level: ${{ matrix.api-level }}
           target: default
           arch: x86_64
-          script: bash scripts/update_test.sh old.apk ${{ steps.releases.outputs.new }} ${{ matrix.scenarios }}
+          script: bash scripts/update_test.sh old.apk ${{ steps.releases.outputs.new }} background

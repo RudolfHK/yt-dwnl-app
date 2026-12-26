@@ -13,14 +13,25 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
 
+/** What the settings say about the last check. */
+data class CheckInfo(
+    val running: Boolean = false,
+    /** When GitHub last answered. Null: never. */
+    val answeredAt: Long? = null,
+    /** The last try got no answer. */
+    val failed: Boolean = false,
+)
+
 /**
- * Runs the update check at most once a day (when enabled), or sooner after a download that a newer
- * extractor may fix. Remembers the last answer, so the card and the advice next to an error survive
- * restarts and work offline. Dismissing the card hides it until a different release shows up.
+ * Asks GitHub for updates (when enabled): when the app is opened, but only every few hours, sooner
+ * for the automatic updates and after a download that a newer extractor may fix, and at once by
+ * hand. Remembers the last answer, so the card and the advice next to an error survive restarts and
+ * work offline. Dismissing the card hides it until a different release shows up.
  */
 class UpdateManager(
     context: Context,
@@ -41,42 +52,56 @@ class UpdateManager(
     private val _dismissedKey = MutableStateFlow(prefs.getString(K_DISMISSED, null))
     val dismissedKey: StateFlow<String?> = _dismissedKey.asStateFlow()
 
+    private val _check = MutableStateFlow(CheckInfo(answeredAt = prefs.getLong(K_ANSWERED_AT, 0).takeIf { it > 0 }))
+    val check: StateFlow<CheckInfo> = _check.asStateFlow()
+
     private val checking = Mutex()
 
     /** The last check this process made, whether GitHub answered or not. */
     @Volatile private var lastAttempt = 0L
 
-    private fun isDue(now: Long, afterFailure: Boolean): Boolean =
-        if (afterFailure) {
-            UpdateChecker.isDue(maxOf(prefs.getLong(K_LAST, 0), lastAttempt), now, UpdateChecker.AFTER_FAILURE_MS)
+    /** [soon]: an answer from this morning is too old, but one from the last hour will do. */
+    private fun isDue(now: Long, soon: Boolean): Boolean =
+        if (soon) {
+            UpdateChecker.isDue(maxOf(prefs.getLong(K_LAST, 0), lastAttempt), now, UpdateChecker.SOON_MS)
         } else {
             UpdateChecker.isDue(prefs.getLong(K_LAST, 0), now)
         }
 
-    /**
-     * [afterFailure]: a download just failed in a way a newer extractor may fix. Then an answer
-     * from this morning is too old, but one from the last hour will do.
-     */
-    fun checkIfDue(enabled: Boolean, afterFailure: Boolean = false, now: Long = System.currentTimeMillis()) {
-        if (!enabled || checking.isLocked || !isDue(now, afterFailure)) return
-        scope.launch { refreshIfDue(afterFailure, now) }
+    /** For the open app. [soon]: a download just failed in a way a newer extractor may fix. */
+    fun checkIfDue(enabled: Boolean, soon: Boolean = false, now: Long = System.currentTimeMillis()) {
+        if (!enabled || checking.isLocked || !isDue(now, soon)) return
+        scope.launch { refreshIfDue(soon, now) }
     }
 
-    /** The same check, returning once it is done (for the background job). One at a time. */
-    suspend fun refreshIfDue(afterFailure: Boolean = false, now: Long = System.currentTimeMillis()) {
+    /** By hand, or when the user turns updates on: whatever the last answer was, and a dismissed card comes back. */
+    fun checkNow(now: Long = System.currentTimeMillis()) {
+        showAgain()
+        scope.launch { refresh(now) { true } }
+    }
+
+    /** The same check, returning once it is done (for the background job). */
+    suspend fun refreshIfDue(soon: Boolean = false, now: Long = System.currentTimeMillis()) = refresh(now) { isDue(now, soon) }
+
+    /** One at a time. */
+    private suspend fun refresh(now: Long, due: () -> Boolean) {
         if (!checking.tryLock()) return
         try {
-            if (!isDue(now, afterFailure)) return
+            if (!due()) return
             lastAttempt = now
+            _check.update { it.copy(running = true) }
             val result = checker.check()
             save(result, now)
             _status.value = result
+            _check.value = CheckInfo(answeredAt = now)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Offline or GitHub unhappy: keep the last answer and try again in an hour or so.
             prefs.edit { putLong(K_LAST, now - UpdateChecker.INTERVAL_MS + RETRY_MS) }
+            _check.update { it.copy(failed = true) }
         } finally {
+            _check.update { it.copy(running = false) }
             checking.unlock()
         }
     }
@@ -96,13 +121,14 @@ class UpdateManager(
     /** When the user turns the check off, forget what it found. */
     fun clear() {
         _status.value = null
+        _check.value = CheckInfo()
         prefs.edit { clear() }
     }
 
     private fun save(status: UpdateStatus, now: Long) {
         prefs.edit {
             putLong(K_LAST, now)
-            putBoolean(K_ANSWERED, true)
+            putLong(K_ANSWERED_AT, now)
             put("app", status.appUpdate)
             put("extractor", status.newerExtractor)
         }
@@ -145,7 +171,7 @@ class UpdateManager(
     }
 
     private fun load(): UpdateStatus? {
-        if (!prefs.getBoolean(K_ANSWERED, false)) return null
+        if (!prefs.contains(K_ANSWERED_AT)) return null
         // A stored app release that this build already is (the user updated) isn't news any more.
         val app = read("app")?.takeIf { io.github.rudolfhk.audiosaver.core.update.Versions.isNewer(it.tag, build.appVersion) }
         return UpdateStatus(app, read("extractor"))
@@ -154,7 +180,7 @@ class UpdateManager(
     companion object {
         /** The last attempt, moved back when it failed. */
         private const val K_LAST = "last_check"
-        private const val K_ANSWERED = "answered"
+        private const val K_ANSWERED_AT = "answered_at"
         private const val K_DISMISSED = "dismissed"
         private const val RETRY_MS = 60L * 60 * 1000
 

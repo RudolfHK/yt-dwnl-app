@@ -6,13 +6,21 @@ package io.github.rudolfhk.audiosaver.core.update
  */
 object BackgroundUpdate {
 
+    /** The release the job is done with: handed to Android, or not installable here. */
+    data class Handled(
+        val tag: String,
+        /** Whether Android allowed the app to install its updates back then. If not, it asked the user. */
+        val permitted: Boolean,
+    )
+
     data class Facts(
         /** "Check for updates" and "Install updates automatically" are both on. */
         val enabled: Boolean,
         /** The newest release of this app, when it is newer than the installed one. */
         val release: Release?,
-        /** The release the job is done with: handed to Android already, or not installable here. */
-        val handled: String? = null,
+        val handled: Handled? = null,
+        /** "Install unknown apps" is allowed for Media Keep. */
+        val permitted: Boolean = true,
         /** A download runs or waits, or a Media Keep screen is open. Installing would end it. */
         val busy: Boolean = false,
         /** Android can install the app's own update without asking (Android 12 and newer). */
@@ -38,8 +46,16 @@ object BackgroundUpdate {
 
     fun next(facts: Facts): Step {
         if (!facts.enabled) return Step.Stop
-        val release = facts.release?.takeIf { it.apk != null && it.tag != facts.handled } ?: return Step.Idle
+        val release = facts.release?.takeIf { it.apk != null } ?: return Step.Idle
+        if (done(release, facts.handled, facts.permitted)) return Step.Idle
         if (facts.busy) return Step.Later
         return Step.Install(release, facts.silent)
     }
+
+    /**
+     * Each release is tried once, so nobody gets the same question every few hours. Except when the
+     * permission came later: now it can go through without a question.
+     */
+    fun done(release: Release, handled: Handled?, permitted: Boolean): Boolean =
+        handled?.tag == release.tag && (handled.permitted || !permitted)
 }

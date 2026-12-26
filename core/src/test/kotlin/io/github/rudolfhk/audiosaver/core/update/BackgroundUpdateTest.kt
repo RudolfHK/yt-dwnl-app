@@ -1,6 +1,7 @@
 package io.github.rudolfhk.audiosaver.core.update
 
 import io.github.rudolfhk.audiosaver.core.update.BackgroundUpdate.Facts
+import io.github.rudolfhk.audiosaver.core.update.BackgroundUpdate.Handled
 import io.github.rudolfhk.audiosaver.core.update.BackgroundUpdate.Step
 import java.time.Instant
 import kotlin.test.Test
@@ -40,9 +41,18 @@ class BackgroundUpdateTest {
     }
 
     @Test fun `a release the job is done with isn't tried again`() {
-        assertEquals(Step.Idle, next(Facts(enabled = true, release = release, handled = "v1.0.1")))
+        val handled = Handled("v1.0.1", permitted = true)
+        assertEquals(Step.Idle, next(Facts(enabled = true, release = release, handled = handled)))
         val newer = release.copy(tag = "v1.0.2")
-        assertEquals(Step.Install(newer, silent = true), next(Facts(enabled = true, release = newer, handled = "v1.0.1")))
+        assertEquals(Step.Install(newer, silent = true), next(Facts(enabled = true, release = newer, handled = handled)))
+    }
+
+    @Test fun `tried before the user allowed installs, it's tried again once they are allowed`() {
+        val asked = Handled("v1.0.1", permitted = false)
+        assertEquals(Step.Idle, next(Facts(enabled = true, release = release, handled = asked, permitted = false)), "not the same question every few hours")
+        assertEquals(Step.Install(release, silent = true), next(Facts(enabled = true, release = release, handled = asked, permitted = true)))
+        val tried = Handled("v1.0.1", permitted = true)
+        assertEquals(Step.Idle, next(Facts(enabled = true, release = release, handled = tried, permitted = false)), "taking it back changes nothing")
     }
 
     @Test fun `busy doesn't matter when there's nothing to install`() {

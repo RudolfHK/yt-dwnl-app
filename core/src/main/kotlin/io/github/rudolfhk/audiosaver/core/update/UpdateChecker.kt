@@ -137,11 +137,14 @@ class UpdateChecker(
         const val APP_REPO = "RudolfHK/yt-dwnl-app"
         const val EXTRACTOR_REPO = "TeamNewPipe/NewPipeExtractor"
 
-        /** At most once a day. GitHub allows 60 anonymous requests an hour and we use two. */
-        const val INTERVAL_MS = 24L * 60 * 60 * 1000
+        /** Opening the app asks at most this often. GitHub allows 60 anonymous requests an hour and we use two. */
+        const val INTERVAL_MS = 6L * 60 * 60 * 1000
 
-        /** After a download that a newer extractor may fix, the answer is worth asking for again sooner. */
-        const val AFTER_FAILURE_MS = 60L * 60 * 1000
+        /**
+         * Two moments are worth asking again sooner: a run of the automatic updates (every 6 hours or
+         * so), and a download that failed in a way a newer extractor may fix.
+         */
+        const val SOON_MS = 60L * 60 * 1000
 
         fun isDue(lastCheckMillis: Long, nowMillis: Long, intervalMillis: Long = INTERVAL_MS): Boolean =
             lastCheckMillis <= 0 || nowMillis - lastCheckMillis >= intervalMillis || nowMillis < lastCheckMillis

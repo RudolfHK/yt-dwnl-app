@@ -14,7 +14,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +33,8 @@ internal class UpdateOffer(
     val advice: UpdateAdvice,
     /** "Install updates automatically" is on already. */
     val autoUpdates: Boolean,
+    /** What it does next with the new version, if there is one. */
+    val auto: AutoInstall,
     /** Android 12 and newer still wait for "Install unknown apps". */
     val needsPermission: Boolean,
     val onTurnOn: () -> Unit,
@@ -58,16 +59,12 @@ internal fun UpdateNote(offer: UpdateOffer, modifier: Modifier = Modifier) {
                 Text(stringResource(R.string.advice_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
             Text(reason(offer.advice), style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(if (offer.autoUpdates) R.string.advice_on else R.string.advice_off), style = MaterialTheme.typography.bodySmall)
-            if (offer.autoUpdates && offer.needsPermission) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        stringResource(R.string.settings_auto_install_permission),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = offer.onAllow) { Text(stringResource(R.string.update_allow)) }
+            when {
+                !offer.autoUpdates -> Text(stringResource(R.string.advice_off), style = MaterialTheme.typography.bodySmall)
+                offer.auto != AutoInstall.OFF -> AutoInstallHint(offer.auto, offer.onAllow)
+                else -> {
+                    Text(stringResource(R.string.advice_on), style = MaterialTheme.typography.bodySmall)
+                    if (offer.needsPermission) AllowInstallsRow(offer.onAllow)
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

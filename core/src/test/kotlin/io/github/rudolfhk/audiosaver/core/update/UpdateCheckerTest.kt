@@ -121,18 +121,18 @@ class UpdateCheckerTest {
         assertFalse(Versions.isNewer("v1.0-rc1", "1.0"))
     }
 
-    @Test fun `at most once a day`() {
-        val day = UpdateChecker.INTERVAL_MS
+    @Test fun `opening the app asks a few times a day at most`() {
+        val interval = UpdateChecker.INTERVAL_MS
         assertTrue(UpdateChecker.isDue(0, 1_000))
-        assertFalse(UpdateChecker.isDue(10 * day, 10 * day + day - 1))
-        assertTrue(UpdateChecker.isDue(10 * day, 11 * day))
-        assertTrue(UpdateChecker.isDue(10 * day, 9 * day), "clock moved back")
+        assertFalse(UpdateChecker.isDue(10 * interval, 11 * interval - 1))
+        assertTrue(UpdateChecker.isDue(10 * interval, 11 * interval))
+        assertTrue(UpdateChecker.isDue(10 * interval, 9 * interval), "clock moved back")
     }
 
-    @Test fun `sooner after a failed download, but not every time`() {
-        val hour = UpdateChecker.AFTER_FAILURE_MS
+    @Test fun `automatic updates and failed downloads ask sooner, but not every time`() {
+        val hour = UpdateChecker.SOON_MS
         assertFalse(UpdateChecker.isDue(10 * hour, 11 * hour - 1, hour))
         assertTrue(UpdateChecker.isDue(10 * hour, 11 * hour, hour))
-        assertFalse(UpdateChecker.isDue(10 * hour, 11 * hour), "the daily check isn't affected")
+        assertFalse(UpdateChecker.isDue(10 * hour, 11 * hour), "opening the app isn't affected")
     }
 }

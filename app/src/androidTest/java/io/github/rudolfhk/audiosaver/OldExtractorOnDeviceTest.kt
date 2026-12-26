@@ -49,6 +49,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -142,7 +143,10 @@ class OldExtractorOnDeviceTest {
         app.activityRule.scenario.onActivity { activity ->
             val factory = viewModelFactory {
                 initializer {
-                    MainViewModel(controller, FormatChoice(FormatPreferences(context)), AdvancedSettings(context, SETTINGS), updates, AppUpdater(context, http, scope))
+                    MainViewModel(
+                        controller, FormatChoice(FormatPreferences(context)), AdvancedSettings(context, SETTINGS), updates,
+                        AppUpdater(context, http, scope), MutableStateFlow(null),
+                    )
                 }
             }
             model = ViewModelProvider.create(models, factory)[MainViewModel::class]
@@ -166,7 +170,10 @@ class OldExtractorOnDeviceTest {
         app.waitForIdle()
     }
 
-    private fun waitFor(what: String, condition: () -> Boolean) = app.waitUntil(what, 10_000) { condition() }
+    private fun waitFor(what: String, condition: () -> Boolean) = app.waitUntil(what, 10_000) {
+        app.waitForIdle() // the screen's state arrives on the main thread
+        condition()
+    }
 
     private fun see(text: Int, vararg values: Any) {
         val words = context.getString(text, *values)
@@ -187,7 +194,7 @@ class OldExtractorOnDeviceTest {
     @Test fun suchAnErrorAsksGitHubAtOnceAndOneTapTurnsAutomaticUpdatesOn() {
         val updates = updates()
         runBlocking { updates.refreshIfDue(now = System.currentTimeMillis() - 2 * hour) }
-        assertEquals("nothing newer this morning", UpdateStatus(null, null), updates.status.value)
+        assertEquals("nothing newer two hours ago", UpdateStatus(null, null), updates.status.value)
         val model = show(updates)
         assertFalse("off by default", model.uiState.value.autoUpdates)
         release(UpdateChecker.EXTRACTOR_REPO)
@@ -204,18 +211,19 @@ class OldExtractorOnDeviceTest {
         tap(R.string.advice_turn_on)
         waitFor("the switch") { model.uiState.value.autoUpdates }
         assertTrue("stays on after a restart", stored.installsAutomatically)
+        waitFor("turning it on asks as well") { checks.get() == 3 }
         see(R.string.advice_on)
         tap(R.string.update_allow)
         assertTrue(askedForPermission)
 
         fail(FailureReason.EXTRACTOR_BROKEN, "Could not get audio streams")
         see(R.string.advice_title)
-        assertEquals("at most once an hour", 2, checks.get())
+        assertEquals("at most once an hour", 3, checks.get())
     }
 
     @Test fun withoutTheDailyCheckTheAgeCountsAndTheTapTurnsBothOn() {
         AdvancedSettings(context, SETTINGS).update { it.copy(updateCheck = false) }
-        release(UpdateChecker.APP_REPO, """{"name":"MediaKeep-9.9.9.apk","browser_download_url":"https://github.com/a.apk","size":10}""")
+        release(UpdateChecker.APP_REPO, APK)
         val model = show(updates(extractorAgeDays = 61))
 
         fail(FailureReason.EXTRACTOR_BROKEN, "Could not get audio streams")
@@ -234,6 +242,28 @@ class OldExtractorOnDeviceTest {
         tap(R.string.advice_update_now)
         waitFor("the card") { model.uiState.value.update != null }
         waitFor("the download, which this stand-in refuses") { model.uiState.value.install is InstallState.Failed }
+    }
+
+    @Test fun checkNowAsksWheneverTheUserWantsAndSaysWhatCameOut() {
+        val updates = updates()
+        runBlocking { updates.refreshIfDue(now = System.currentTimeMillis() - 1000) }
+        val model = show(updates)
+        release(UpdateChecker.APP_REPO, APK)
+
+        app.activityRule.scenario.onActivity { model.checkNow() }
+        waitFor("the new version") { model.uiState.value.newVersion?.tag == "v9.9.9" }
+        assertEquals("although GitHub answered a second ago", 2, checks.get())
+        waitFor("the card") { model.uiState.value.update != null }
+
+        // Dismissed by mistake: asking again brings the card back.
+        app.activityRule.scenario.onActivity { model.dismissUpdate(model.uiState.value.update!!) }
+        waitFor("the card is gone") { model.uiState.value.update == null }
+        val answered = model.updateCheck.value.answeredAt
+        online = false
+        app.activityRule.scenario.onActivity { model.checkNow() }
+        waitFor("no answer this time") { model.updateCheck.value.failed && !model.updateCheck.value.running }
+        assertEquals("the last answer still counts", answered, model.updateCheck.value.answeredAt)
+        waitFor("the card again") { model.uiState.value.update?.appUpdate?.tag == "v9.9.9" }
     }
 
     @Test fun aCurrentExtractorOffersNothing() {
@@ -256,5 +286,6 @@ class OldExtractorOnDeviceTest {
     private companion object {
         const val SETTINGS = "old-extractor-test-settings"
         const val UPDATES = "old-extractor-test-updates"
+        const val APK = """{"name":"MediaKeep-9.9.9.apk","browser_download_url":"https://github.com/a.apk","size":10}"""
     }
 }

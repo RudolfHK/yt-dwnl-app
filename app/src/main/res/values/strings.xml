@@ -211,6 +211,10 @@
     <string name="advice_turn_on">Turn on automatic updates</string>
     <string name="advice_turned_on">Automatic updates are on</string>
     <string name="advice_update_now">Update now</string>
+    <!-- A new version while automatic updates are on -->
+    <string name="auto_install_soon">It installs by itself on Wi-Fi, a few minutes after you close the app.</string>
+    <string name="auto_install_notification">On Wi-Fi, a notification follows when it\'s ready to install.</string>
+    <string name="auto_install_did_not_work">It didn\'t install by itself. Please install it here.</string>
     <string name="update_channel">Updates</string>
     <string name="update_channel_description">An update is ready or was installed automatically</string>
     <string name="update_ready_title">Media Keep %1$s is ready</string>
@@ -268,7 +272,15 @@
     <string name="settings_parallel">Parallel chunk downloads</string>
     <string name="settings_parallel_hint">Downloads big video files over up to 3 connections at once. The progress shows how many are in use and how much faster it is. Falls back to one connection if YouTube limits it.</string>
     <string name="settings_updates">Check for updates</string>
-    <string name="settings_updates_hint">Once a day, and after an error that an update may fix, asks GitHub (api.github.com) for a newer version of the app or NewPipeExtractor. Nothing about you or your downloads is sent.</string>
+    <string name="settings_updates_hint">A few times a day, and after an error that an update may fix, asks GitHub (api.github.com) for a newer version of the app or NewPipeExtractor. Nothing about you or your downloads is sent.</string>
+    <string name="settings_check_now">Check now</string>
+    <string name="settings_check_running">Asking GitHub</string>
+    <string name="settings_check_failed">GitHub didn\'t answer. Check your connection and try again.</string>
+    <string name="settings_check_latest">You have the latest version.</string>
+    <string name="settings_check_new">Media Keep %1$s is available.</string>
+    <string name="settings_check_by_hand">Install it on the main screen.</string>
+    <string name="settings_check_never">Not checked yet.</string>
+    <string name="settings_check_time">Last check: %1$s</string>
     <string name="settings_auto_install">Install updates automatically</string>
     <string name="settings_auto_install_hint">Only on Wi-Fi, while Media Keep is closed and nothing downloads. Android 12 and newer install without asking. Android 10 and 11 show a notification to tap.</string>
     <string name="settings_auto_install_needs_check">Needs Check for updates.</string>
