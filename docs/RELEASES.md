@@ -25,10 +25,10 @@ updates and *Update now*. Without an answer from GitHub, or with *Check for upda
 extractor is older than 60 days. The rules are in `OldExtractor`.
 
 With *Install updates automatically* (off by default), a background job does this by itself, on Wi-Fi and only while the
-app is closed and nothing downloads. It asks GitHub about every 6 hours. A release that the app found while it was open is
-installed a few minutes after closing it. Android decides the exact time. Android 12 and newer install without asking, once
-"Install unknown apps" is allowed for Media Keep. Android 10 and 11 show a notification to tap. Each release is tried once,
-and once more if the permission came later.
+app is closed and nothing downloads. It runs every 6 to 12 hours, as Android decides, and asks GitHub each time. A release
+that the app found while it was open is installed a few minutes after closing it. Android 12 and newer install without
+asking, once "Install unknown apps" is allowed for Media Keep. Android 10 and 11 show a notification to tap. Each release is
+tried once, and once more if the permission came later.
 
 `update-test.yml` proves it on an emulator: *Actions > Update test > Run workflow* installs the release before the latest
 one and waits until it has updated itself. After a change to the updater, it also runs with two builds of the new code.

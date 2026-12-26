@@ -141,8 +141,8 @@ class UpdateChecker(
         const val INTERVAL_MS = 6L * 60 * 60 * 1000
 
         /**
-         * Two moments are worth asking again sooner: a run of the automatic updates (every 6 hours or
-         * so), and a download that failed in a way a newer extractor may fix.
+         * Two moments are worth asking again sooner: a run of the automatic updates (a few a day),
+         * and a download that failed in a way a newer extractor may fix.
          */
         const val SOON_MS = 60L * 60 * 1000
 

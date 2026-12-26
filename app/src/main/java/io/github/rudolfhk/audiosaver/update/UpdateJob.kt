@@ -11,9 +11,10 @@ import kotlinx.coroutines.Job
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The background job behind "Install updates automatically": every 6 hours or so, only on Wi-Fi
- * (unmetered), with enough battery and storage. It survives reboots. When the app already knows of
- * a new version, closing the app starts an extra run ([soon]).
+ * The background job behind "Install updates automatically": once in every 6 hours, so 6 to 12 hours
+ * after the last run, only on Wi-Fi (unmetered), with enough battery and storage. It survives
+ * reboots. The first run usually falls into the time the app is open. So when the app knows of a
+ * new version, closing it starts an extra run ([soon]).
  */
 object UpdateJob {
     const val ID = 1
